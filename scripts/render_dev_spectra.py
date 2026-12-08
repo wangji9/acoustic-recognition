@@ -44,6 +44,29 @@ def select_pair(run, machine, domain, focus):
     return pair, threshold
 
 
+def fusion_breakdown(run, machine, pair):
+    config = json.loads((run/"config.json").read_text())
+    if config.get("model")!="fusion" or config.get("method") not in ("equal","relative_spread"):
+        return None
+    if config.get("normalization") not in ("p95","iqr","zscore"):
+        return None
+    validation = []
+    for branch in records(run/"calibration.csv",machine):
+        member = run.parent/branch["member"]
+        weight,center,scale = (float(branch[k]) for k in ("weight","center","scale"))
+        def weighted(score):
+            return weight*(float(score)-center)/scale
+        scores={r["file"]:r["score"] for r in records(member/"predictions.csv",machine)}
+        for r in pair:
+            r.setdefault("branches",[]).append(dict(method=branch["member"].split("_",1)[1].rsplit("_s",1)[0],
+                                                    weight=weight,contribution=weighted(scores[r["file"]])))
+        path=member/"validation_scores.csv"
+        validation.append({r["file"]:weighted(r["score"]) for r in records(path,machine)} if path.exists() else {})
+    if validation and validation[0] and all(v.keys()==validation[0].keys() for v in validation):
+        return float(np.quantile([sum(v[k] for v in validation) for k in validation[0]],.95))
+    return None
+
+
 def acoustic_figure(waves, fs, title, path):
     fig, axes = plt.subplots(4, 2, figsize=(11, 10), layout="constrained")
     grid = axes[1,0].get_subplotspec().get_gridspec()
@@ -162,6 +185,9 @@ def prediction_figure(section, pair, predictor, channel, fs, durations, path):
 
 def render(run,predictor,machine,domain,channel,focus,out):
     pair, threshold = select_pair(run,machine,domain,focus)
+    fused_threshold = fusion_breakdown(run,machine,pair)
+    if fused_threshold is not None:
+        threshold = fused_threshold
     section = next(s for s in sections(Path(os.environ["ACOUSTIC_DATA_ROOT"]),"dcase2026","dev") if s.machine==machine)
     wavs = {p.name:p for p in section.test}
     waves = []

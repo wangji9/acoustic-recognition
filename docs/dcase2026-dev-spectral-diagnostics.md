@@ -4,6 +4,8 @@ Open the **频谱诊断** tab on the training dashboard. Choose a machine, domai
 
 ## Reading the panels
 
+For additive fusion with affine calibration, the case card displays the actual weighted score of each branch. When all branches preserve the same held-out recordings, the card reconstructs the fused P95 from those paired normal scores.
+
 - The first figure compares full-scale waveforms, Welch power spectral density, STFT density and 128-band log-Mel power on shared pair-wise scales. The upper waveform envelope preserves the extrema within each displayed group of samples.
 - The forecast figure uses the saved `P1-StereoSpectrum-transition_ar-Future` checkpoint, independently of the method that selected the case. Each 10 s recording has 16 non-overlapping spectral windows. Two preceding observations condition a normal-only switching autoregression on 24 PCA coordinates of both microphones. The expected next spectrum is the mixture-weighted forecast mapped back to 256 frequency bands per microphone. Gray denotes the two context windows. The interactive cursor shows the 14 subsequent predictions alongside their observations.
 - The residual is observed minus predicted log power in dB. A black box identifies the 0.625 s × 250 Hz region with the largest mean absolute error relative to its frequency-specific normal-validation P95. The region is a model diagnostic. DCASE supplies recording labels, without time-frequency fault annotations. The displayed mean absolute projection and within-subspace errors are separate quantities and do not add linearly.

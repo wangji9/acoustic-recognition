@@ -132,7 +132,8 @@
       if (!response.ok) throw Error("HTTP "+response.status);
       const info=await response.json();
       if(id!==requestId)return;
-      get("specStatus").textContent="个案运行 "+info.run+" ｜ 频谱预测器 "+info.predictor;
+      get("specStatus").textContent=info.machine+" · "+(info.domain==="source"?"源域":"目标域")+" · 通道 "+info.channel+" ｜ 个案运行 "+info.run+" ｜ 频谱预测器 "+info.predictor+" ｜ ";
+      const raw=node("a","逐窗数据 JSON");raw.href=url;raw.download=info.machine+"-"+info.domain+"-ch"+info.channel+"-case.json";get("specStatus").append(raw);
       windowTrace(info.pair);
       for (const r of info.pair) {
         const score=Number(r.score), label=Number(r.label), d=r.diagnosis, threshold=info.threshold;
@@ -142,6 +143,13 @@
           node("p","个案方法得分 "+score.toFixed(4)+(threshold===null?"":" ｜ 正常验证 P95 "+threshold.toFixed(4))),
           node("p","P1 最大相对偏差 "+d.t0.toFixed(2)+"–"+d.t1.toFixed(2)+" s，"+d.hz0.toFixed(0)+"–"+d.hz1.toFixed(0)+" Hz，为该频带正常验证窗 P95 的 "+d.p95_ratio.toFixed(2)+" 倍"),
           node("p","平均绝对误差 "+d.residual_db.toFixed(2)+" dB ｜ PCA 投影误差 "+d.projection_mae_db.toFixed(2)+" dB ｜ 投影内预测误差 "+d.dynamics_mae_db.toFixed(2)+" dB"));
+        if(r.branches){
+          const table=document.createElement("table"),head=table.createTHead().insertRow();
+          for(const title of ["融合分支","权重","异常分贡献"])head.append(node("th",title));
+          const body=table.createTBody();
+          for(const b of r.branches){const tr=body.insertRow();for(const v of [b.method,b.weight.toFixed(2),b.contribution.toFixed(4)])tr.insertCell().textContent=v;}
+          card.append(table);
+        }
         get("specCases").append(card);
       }
       for(const [asset,title,caption] of [

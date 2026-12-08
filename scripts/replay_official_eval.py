@@ -344,6 +344,7 @@ if __name__=="__main__":
     p.add_argument("--workers",type=int,default=4)
     p.add_argument("--feature",nargs="+")
     p.add_argument("--cache-device",default="cuda")
+    p.add_argument("--reverse",action="store_true")
     args=p.parse_args()
     args.output.mkdir(parents=True,exist_ok=True)
     root=Path(os.environ["ACOUSTIC_RUN_ROOT"])/"dcase2026"
@@ -365,6 +366,8 @@ if __name__=="__main__":
         is_cpu=args.phase=="cpu"
         keys=[k for k,c in pending.items() if c["model"]!="fusion" and (c["model"] in CLASSICAL)==is_cpu
               and not missing_features(c,cache) and (not args.feature or c.get("feature") in args.feature)]
+        if args.reverse:
+            keys.reverse()
         print(f"Queued {len(keys)} {args.phase} seed runs",flush=True)
         with ThreadPoolExecutor(args.workers) as pool:
             for i,_ in enumerate(pool.map(lambda key:fit_one(dev,key,args.output,"cpu" if is_cpu else "cuda"),keys),1):

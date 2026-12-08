@@ -458,7 +458,9 @@ async function refreshTable() {
       if (duration) timeCell.title = duration.n + " 次计时" + (duration.std == null ? "" : " · 标准差 " + duration.std.toFixed(1) + " 秒");
       tr.append(timeCell);
       const start = row.started_at;
-      tr.append(make("td", start ? start.slice(0, 19).replace("T", " ") : "—"));
+      const startCell = make("td", start ? start.slice(0, 19).replace("T", " ") : "—");
+      if (start) startCell.title = start;
+      tr.append(startCell);
     }
   } catch (error) {
     if (token === generation) byId("paperTable").replaceChildren(make("div", error.message, "empty"));

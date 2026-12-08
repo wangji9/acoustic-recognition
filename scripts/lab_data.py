@@ -271,7 +271,7 @@ def paper_rows(items, dataset, split, metric):
                        "machines": {key: estimate(values) for key, values in cells.items()},
                        "total": estimate([value(rows, metric) for rows, _, _ in trials.values()]),
                        "runtime_seconds": duration,
-                       "started_at": first.astimezone(ZoneInfo("Asia/Shanghai")).isoformat(timespec="seconds") if first else None})
+                       "started_at": first.astimezone(ZoneInfo("Asia/Shanghai")).isoformat(timespec="microseconds") if first else None})
     tables.sort(key=lambda row: (row["started_at"] is None, row["started_at"] or ""))
     machines = sorted({key for row in tables for key in row["machines"]}, key=str.casefold)
     return {"dataset": dataset, "split": split, "metric": metric, "machines": machines, "rows": tables}

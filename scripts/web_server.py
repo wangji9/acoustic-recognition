@@ -178,8 +178,32 @@ def dev_spectra(machine: Literal["ToyCar", "ToyCarEmu", "bearingEmu", "fan", "ge
     return FileResponse(dest/("case.json" if asset=="case" else asset+".png"))
 
 
+@app.get("/api/lab/dev-diagnostic-plot")
+def dev_diagnostic_plot(run: str, machine: Literal["ToyCar","ToyCarEmu","bearingEmu","fan","gearboxEmu","sliderEmu","valveEmu"]):
+    if Path(run).name!=run or run in {"",".",".."}:
+        raise HTTPException(404)
+    path=RESEARCH_RUNS/"dcase2026/dev"/run
+    if not (path/"predictions.csv").is_file():
+        raise HTTPException(404)
+    folder=DEV_PARADIGMS/"diagnostics"/run
+    folder.mkdir(parents=True,exist_ok=True)
+    plot=folder/(machine+".png")
+    with (folder/(machine+".lock")).open("a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        if not plot.exists():
+            python=os.getenv("ACOUSTIC_DIAGNOSTIC_PYTHON",str(RESEARCH_RUNS.parent/"nassl-env/bin/python"))
+            with tempfile.TemporaryDirectory(dir=folder) as tmp:
+                pending=Path(tmp)/plot.name
+                subprocess.run([python,str(SCRIPTS_DIR/"diagnose_crisp.py"),str(path),str(pending),
+                               "--machine",machine,"--frequency",str(DEV_PARADIGMS/"frequency-e6-seed42.csv")],
+                               cwd=PROJECT,check=True,env={**os.environ,"OPENBLAS_NUM_THREADS":"1","OMP_NUM_THREADS":"2"})
+                pending.rename(plot)
+    return FileResponse(plot)
+
+
 @app.get("/api/lab/dev-reports/{filename}")
-def dev_report(filename: Literal["comparison.csv","metrics-per-machine-and-seed.csv","forecast-error-audit.csv"]):
+def dev_report(filename: Literal["comparison.csv","metrics-per-machine-and-seed.csv","forecast-error-audit.csv",
+                                  "domain-diagnostics.csv","frequency-e6-seed42.csv"]):
     path=DEV_PARADIGMS/filename
     if not path.is_file():
         raise HTTPException(404)

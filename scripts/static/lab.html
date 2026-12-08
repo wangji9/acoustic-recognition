@@ -7,7 +7,7 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/lab-ui/lab.css?v=7">
   <script src="/lab-ui/lab.js?v=18" defer></script>
-  <script src="/lab-ui/dev-iterations.js?v=3" defer></script>
+  <script src="/lab-ui/dev-iterations.js?v=4" defer></script>
   <link rel="stylesheet" href="/lab-ui/dev-iterations.css">
 </head>
 <body>
@@ -81,6 +81,14 @@
           <div class="scroll" id="iterGrid"></div></div>
         <aside><h3>所选机型</h3><div id="iterDetail" aria-live="polite"></div><h3>迭代记录</h3><div id="iterNotes"></div></aside>
       </div>
+    </section>
+    <section id="diagnostics" class="panel paper">
+      <div class="panel-head"><h2>跨域与频带诊断</h2><div class="actions"><a class="button" href="/api/lab/dev-reports/domain-diagnostics.csv">域内 pAUC 与个案 CSV</a><a class="button" href="/api/lab/dev-reports/frequency-e6-seed42.csv">逐频带分数 CSV</a></div></div>
+      <div class="filters"><label>运行<select id="diagRun"></select></label>
+        <label>机型<select id="diagMachine"><option>gearboxEmu</option><option>fan</option><option>bearingEmu</option><option>sliderEmu</option><option>ToyCar</option><option>ToyCarEmu</option><option>valveEmu</option></select></label>
+        <button id="diagShow" type="button">加载诊断</button>
+      </div>
+      <div id="diagOutput" role="status"></div>
     </section>
     <section id="spectra" class="panel paper">
       <div class="panel-head"><h2>录音与预测频谱诊断</h2><a class="button" href="/api/lab/dev-reports/forecast-error-audit.csv">误报与漏检统计 CSV</a></div>

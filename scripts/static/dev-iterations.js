@@ -57,6 +57,11 @@
     const runSelect=get("specRun"), current=runSelect.value;
     runSelect.replaceChildren(new Option("P1 · 预测模型自身",""),...data.rows.filter(r=>r.run).map(r=>new Option(r.method+" · s"+r.example_seed,r.run)));
     if ([...runSelect.options].some(o=>o.value===current)) runSelect.value=current;
+    const diag=get("diagRun"), choice=diag.value;
+    diag.replaceChildren(...data.rows.filter(r=>r.run).map(r=>new Option(r.method+" · s"+r.example_seed,r.run)));
+    const fallback=data.rows.find(r=>r.method==="Fusion-NA-BEATs-CyclicStereo-Density");
+    if ([...diag.options].some(o=>o.value===choice)) diag.value=choice;
+    else if(fallback)diag.value=fallback.run;
     const machine = selected?.machine || machines.reduce((a,b)=>row.cells[a].pauc<row.cells[b].pauc?a:b);
     const detail = get("iterDetail");
     detail.replaceChildren(node("strong", machine + " · " + row.method));
@@ -70,7 +75,9 @@
     }
     const inspect=node("button","查看该方法的录音诊断");
     inspect.onclick=()=>{get("specRun").value=row.run;get("specMachine").value=machine;location.hash="spectra";loadSpectra();};
-    detail.append(inspect);
+    const plot=node("button","查看 ROC 与频带");
+    plot.onclick=()=>{diag.value=row.run;get("diagMachine").value=machine;location.hash="diagnostics";showDiagnostics();};
+    detail.append(inspect,plot);
     get("iterNotes").replaceChildren(...data.notes.slice().reverse().map(n=>node("p", n.round + " · " + n.finding + " " + n.next)));
   }
   async function refresh() {
@@ -80,6 +87,19 @@
     } catch {get("iterationBest").textContent="连接中，正在重试";} finally {setTimeout(refresh,12000);}
   }
   get("iterMetric").onchange=draw;
+  function showDiagnostics(){
+    const run=get("diagRun").value;
+    if(!run)return;
+    const img=node("img","");
+    const output=get("diagOutput");
+    const msg=node("p","正在载入跨域和频带诊断…");
+    img.alt="官方分域 ROC、分数直方图、各机型箱线图和 E6 频带贡献";
+    img.onload=()=>{if(output.contains(img))msg.remove();};
+    img.onerror=()=>{if(output.contains(img))output.textContent="该运行的诊断图暂不可用";};
+    output.replaceChildren(msg,img);
+    img.src="/api/lab/dev-diagnostic-plot?"+new URLSearchParams({run,machine:get("diagMachine").value});
+  }
+  get("diagShow").onclick=showDiagnostics;
   let requestId=0;
   function windowTrace(pair) {
     const region=get("specTrace"), select=node("select",""), range=node("input",""), label=node("output","");

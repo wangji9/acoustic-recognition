@@ -5,6 +5,7 @@ from collections import defaultdict
 from pathlib import Path
 import os
 import numpy as np
+from sklearn.metrics import roc_auc_score
 
 from lab_data import read_csv, read_json
 from lab_iterations import PREVIOUS, SEEDS
@@ -20,12 +21,45 @@ def report(root, directory):
         if name in names and seed in SEEDS and info.get("status")=="complete":
             latest[name][seed]=path
     cells=[]
+    diagnostics=[]
     for name,trials in sorted(latest.items()):
         for seed,path in trials.items():
+            predicted=defaultdict(list)
+            refs=defaultdict(list)
+            for row in read_csv(path/"predictions.csv"):
+                predicted[row["machine"]].append(row)
+            for row in read_csv(path/"validation_scores.csv"):
+                refs[row["machine"]].append(float(row["score"]))
             for row in read_csv(path/"metrics.csv"):
                 fields=("machine","section","clips","auc_source","auc_target","pauc","selected_epoch","trained_epochs","stop_reason","refined_fraction")
                 cells.append(dict(method=name,seed=seed,run=path.name,**{k:row.get(k,"") for k in fields}))
+                machine=row["machine"]
+                if not predicted[machine]:
+                    continue
+                clip_rows=predicted[machine]
+                truth=np.array([int(r["label"]) for r in clip_rows])
+                score=np.array([float(r["score"]) for r in clip_rows])
+                domains=np.array([r["domain"] for r in clip_rows])
+                threshold=np.quantile(refs[machine],.95) if refs[machine] else None
+                for domain in ("source","target"):
+                    keep=domains==domain
+                    official=keep | (truth==1)
+                    if np.unique(truth[keep]).size<2:
+                        continue
+                    normal=[r for r in clip_rows if r["domain"]==domain and r["label"]=="0"]
+                    fault=[r for r in clip_rows if r["domain"]==domain and r["label"]=="1"]
+                    fp=max(normal,key=lambda r:float(r["score"]))
+                    fn=min(fault,key=lambda r:float(r["score"]))
+                    diagnostics.append(dict(method=name,seed=seed,run=path.name,machine=machine,domain=domain,
+                        within_domain_auc=roc_auc_score(truth[keep],score[keep]),
+                        within_domain_pauc=roc_auc_score(truth[keep],score[keep],max_fpr=.1),
+                        all_anomaly_pauc=roc_auc_score(truth[official],score[official],max_fpr=.1),
+                        normal_p95=threshold,false_alarms=int((keep & (truth==0) & (score>threshold)).sum()) if threshold is not None else "",
+                        misses=int((keep & (truth==1) & (score<=threshold)).sum()) if threshold is not None else "",
+                        highest_normal=fp["file"],highest_normal_score=fp["score"],lowest_anomaly=fn["file"],lowest_anomaly_score=fn["score"]))
     save(directory/"metrics-per-machine-and-seed.csv",cells)
+    if diagnostics:
+        save(directory/"domain-diagnostics.csv",diagnostics)
     before="P1-StereoSpectrum-transition_ar-Future"
     after=before+"-ClipDensity-innovation"
     counts=[]

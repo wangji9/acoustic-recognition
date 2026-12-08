@@ -1,0 +1,3 @@
+dataset = "dcase2026"
+experiment = "logmel-knn-far"
+channels = "far"

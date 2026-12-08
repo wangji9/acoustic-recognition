@@ -1,0 +1,37 @@
+"""Score clips independently of their labels and apply the benchmark protocol."""
+
+import numpy as np
+from scipy.stats import hmean
+from sklearn.metrics import roc_auc_score
+
+from .models import dense_ae, knn
+
+
+def score_clips(features, state, config, device):
+    normalized = (features - state["mean"].numpy()) / state["scale"].numpy()
+    if config["model"] == "knn":
+        return knn.predict(state["reference"].numpy(), normalized, config["k"])
+    model = dense_ae.DenseAE(features.shape[1], config["bottleneck"]).to(device)
+    model.load_state_dict(state["weights"])
+    return dense_ae.predict(model, normalized, device)
+
+
+def metrics_for_section(predictions, protocol):
+    labels = np.array([row["label"] for row in predictions])
+    scores = np.array([row["score"] for row in predictions])
+    domains = np.array([row["domain"] for row in predictions])
+    metrics = {}
+    for domain in ("source", "target"):
+        keep = domains == domain
+        if protocol == "dcase":
+            keep |= labels == 1
+        metrics[f"auc_{domain}"] = roc_auc_score(labels[keep], scores[keep])
+    metrics["pauc"] = roc_auc_score(labels, scores, max_fpr=0.1)
+    return metrics
+
+
+def summarize(rows):
+    names = ("auc_source", "auc_target", "pauc")
+    aggregate = {name: float(hmean([row[name] for row in rows])) for name in names}
+    aggregate["omega"] = float(hmean([row[name] for row in rows for name in names]))
+    return aggregate

@@ -1,0 +1,4 @@
+dataset = "dcase2026"
+experiment = "dasheng-mean-knn"
+feature = "dasheng"
+feature_batch_size = 12

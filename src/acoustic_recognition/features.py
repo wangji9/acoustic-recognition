@@ -1,0 +1,75 @@
+"""Clip embeddings for the normal-reference detectors."""
+
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
+from itertools import groupby
+from math import gcd
+
+import numpy as np
+import soundfile as sf
+import torch
+import torchaudio
+from scipy.signal import resample_poly
+
+
+@lru_cache(maxsize=1)
+def dasheng_encoder(device):
+    from dasheng import dasheng_base
+
+    return dasheng_base().eval().to(device)
+
+
+@lru_cache(maxsize=1)
+def nadasheng_encoder(device):
+    from nassl.utils.restore import restore_model
+
+    return restore_model(model_id="dcase2026_nadasheng_seed0", device=str(device)).eval()
+
+
+def read_audio(path):
+    waveform, rate = sf.read(path, dtype="float32", always_2d=True)
+    if rate != 16000:
+        ratio = gcd(rate, 16000)
+        waveform = resample_poly(waveform, 16000 // ratio, rate // ratio, axis=0)
+    return waveform.T
+
+
+@torch.inference_mode()
+def extract(paths, feature, device, batch_size):
+    mel = torchaudio.transforms.MelSpectrogram(
+        sample_rate=16000, n_fft=1024, hop_length=320, n_mels=64,
+    ).to(device) if feature == "logmel" else None
+    encoder = {"dasheng": dasheng_encoder, "nadasheng": nadasheng_encoder}.get(feature)
+    if encoder is not None:
+        encoder = encoder(device)
+    batches = []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for offset in range(0, len(paths), batch_size):
+            clips = list(pool.map(read_audio, paths[offset:offset + batch_size]))
+            for _, group in groupby(clips, key=lambda clip: clip.shape):
+                wave = torch.from_numpy(np.stack(list(group))).to(device)
+                clips_count, channels, samples = wave.shape
+                if feature == "nadasheng":
+                    embedding = encoder(wave[:, 0], wave[:, 1]).mean(dim=1)
+                    batches.append(embedding[:, None].cpu())
+                    continue
+                wave = wave.reshape(-1, samples)
+                if encoder is None:
+                    logmel = mel(wave).clamp_min(1e-8).log()
+                    embedding = torch.cat((logmel.mean(-1), logmel.std(-1)), dim=-1)
+                else:
+                    embedding = encoder(wave).mean(dim=1)
+                batches.append(embedding.reshape(clips_count, channels, -1).cpu())
+    return torch.cat(batches).numpy()
+
+
+def select_channels(features, channels):
+    near = features[:, 0]
+    if channels == "near":
+        return near
+    far = features[:, 1]
+    if channels == "far":
+        return far
+    if channels == "difference":
+        return near - far
+    return np.concatenate((near, far), axis=1)

@@ -1,0 +1,190 @@
+"""Run, replay and summarize normal-only anomalous-sound experiments."""
+
+import argparse
+import csv
+import json
+import os
+import tomllib
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+from statistics import mean, stdev
+
+import numpy as np
+import torch
+
+from .benchmark_data import filename_label, labels_from_names, sections
+from .evaluation import metrics_for_section, score_clips, summarize
+from .features import extract, select_channels
+from .training import fit_model
+from .validation import holdout
+
+
+DEFAULTS = {
+    "split": "dev", "seed": 42, "model": "knn", "feature": "logmel",
+    "channels": "near", "k": 5, "validation_fraction": 0.1,
+    "epochs": 0, "bottleneck": 16, "learning_rate": 0.001,
+    "batch_size": 64, "feature_batch_size": 48, "note": "",
+}
+
+
+def write_csv(path, rows):
+    with path.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=rows[0].keys())
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def write_json(path, value):
+    pending = path.with_suffix(".tmp")
+    pending.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    pending.replace(path)
+
+
+def section_features(paths, config, device, cache_file):
+    if cache_file is None:
+        features = extract(paths, config["feature"], device, config["feature_batch_size"])
+    elif cache_file.exists():
+        features = np.load(cache_file)
+    else:
+        features = extract(paths, config["feature"], device, config["feature_batch_size"])
+        cache_file.parent.mkdir(parents=True, exist_ok=True)
+        pending = cache_file.with_suffix(f".{os.getpid()}.npy")
+        np.save(pending, features)
+        pending.replace(cache_file)
+    return select_channels(features, config["channels"])
+
+
+def execute(config, run, data_root, cache_root, project, device, stage):
+    dataset, split = config["dataset"], config["split"]
+    benchmark = list(sections(data_root, dataset, split))
+    for section in benchmark:
+        if not section.train or not section.test:
+            raise FileNotFoundError(f"{dataset}/{split}/{section.key}: missing WAVs under {data_root}")
+
+    cache = cache_root / dataset / split / config["feature"] if cache_root else None
+    checkpoints = run / "checkpoints"
+    if stage in ("train", "train-test"):
+        checkpoints.mkdir()
+        history, membership = [], []
+        for section in benchmark:
+            train, val = holdout(section.train, config["validation_fraction"], config["seed"])
+            features = section_features(section.train, config, device,
+                                        cache / f"{section.key}-train.npy" if cache else None)
+            state, losses = fit_model(features, train, val, config, device)
+            torch.save(state, checkpoints / f"{section.key}.pt")
+            history.extend({"machine": section.machine, "section": section.number, **row} for row in losses)
+            for role, indices in (("train", train), ("validation", val)):
+                membership.extend({"machine": section.machine, "section": section.number,
+                                   "role": role, "file": section.train[index].relative_to(data_root).as_posix()}
+                                  for index in indices)
+            print(f"{section.key}: fit {len(train)} normal clips, {len(val)} validation clips", flush=True)
+        write_csv(run / "split_manifest.csv", membership)
+        if history:
+            write_csv(run / "history.csv", history)
+    if stage == "train":
+        return
+
+    references = labels_from_names(dataset, split, project)
+    predictions, rows = [], []
+    for section in benchmark:
+        test = section_features(section.test, config, device,
+                                cache / f"{section.key}-test.npy" if cache else None)
+        state = torch.load(checkpoints / f"{section.key}.pt", map_location="cpu", weights_only=True)
+        scores = score_clips(test, state, config, device)
+        section_rows = []
+        for path, score in zip(section.test, scores, strict=True):
+            domain, label = (references[section.machine, path.name] if split == "eval"
+                             else filename_label(path.name))
+            section_rows.append({"machine": section.machine, "section": section.number, "file": path.name,
+                                 "domain": domain, "label": label, "score": float(score)})
+        predictions.extend(section_rows)
+        metrics = metrics_for_section(section_rows, "mimii_due" if dataset == "mimii_due" else "dcase")
+        rows.append({"machine": section.machine, "section": section.number, "clips": len(section.test),
+                     "selected_epoch": state.get("best_epoch"), **metrics})
+        print(f"{section.key}: scored {len(section.test)} clips", flush=True)
+    write_csv(run / "predictions.csv", predictions)
+    write_csv(run / "metrics.csv", rows)
+    write_json(run / "summary.json", {"sections": len(rows), "test_clips": len(predictions), **summarize(rows)})
+
+
+def reports(run_root):
+    runs, groups = [], defaultdict(dict)
+    for status_path in sorted(run_root.glob("*/*/*/run.json"), reverse=True):
+        info = json.loads(status_path.read_text(encoding="utf-8"))
+        summary = status_path.with_name("summary.json")
+        if info["status"] == "complete":
+            info.update(json.loads(summary.read_text(encoding="utf-8")))
+            group = (info["dataset"], info["split"], info["experiment"])
+            groups[group].setdefault(info["seed"], info)
+        runs.append(info)
+    grouped = []
+    for (dataset, split, experiment), seeds in sorted(groups.items()):
+        estimates = {}
+        for metric in ("auc_source", "auc_target", "pauc", "omega"):
+            values = [row[metric] for row in seeds.values()]
+            estimates[f"{metric}_mean"] = mean(values)
+            estimates[f"{metric}_std"] = stdev(values) if len(values) > 1 else None
+        grouped.append({"dataset": dataset, "split": split, "experiment": experiment,
+                        "seeds": sorted(seeds), **estimates})
+    return {"runs": runs, "groups": grouped}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run-root", type=Path,
+                        default=Path(os.getenv("ACOUSTIC_RUN_ROOT", "artifacts/research/runs")))
+    commands = parser.add_subparsers(dest="command", required=True)
+    new = commands.add_parser("run")
+    new.add_argument("config", type=Path)
+    new.add_argument("--split", choices=("dev", "eval"))
+    new.add_argument("--seed", type=int)
+    new.add_argument("--train-only", action="store_true")
+    replay = commands.add_parser("test")
+    replay.add_argument("run", type=Path)
+    commands.add_parser("report")
+    for command in (new, replay):
+        command.add_argument("--data-root", type=Path, default=Path(os.getenv("ACOUSTIC_DATA_ROOT", "data")))
+        command.add_argument("--cache-root", type=Path, default=os.getenv("ACOUSTIC_FEATURE_CACHE"))
+        command.add_argument("--project", type=Path, default=Path.cwd())
+        command.add_argument("--device", default="cuda")
+    args = parser.parse_args()
+    if args.command == "report":
+        print(json.dumps(reports(args.run_root), ensure_ascii=False, indent=2))
+        return
+
+    if args.command == "run":
+        with args.config.open("rb") as stream:
+            config = {**DEFAULTS, **tomllib.load(stream)}
+        if args.seed is not None:
+            config["seed"] = args.seed
+        if args.split is not None:
+            config["split"] = args.split
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        name = f"{stamp}_{config['experiment']}_s{config['seed']}"
+        run = args.run_root / config["dataset"] / config["split"] / name
+        run.mkdir(parents=True)
+        write_json(run / "config.json", config)
+        stage = "train" if args.train_only else "train-test"
+    else:
+        run = args.run
+        config = json.loads((run / "config.json").read_text(encoding="utf-8"))
+        stage = "test"
+
+    torch.set_num_threads(2)
+    device = torch.device(args.device)
+    info = {**config, "id": run.name, "status": "running", "device": str(device),
+            "torch": torch.__version__, "data_root": str(args.data_root.resolve())}
+    write_json(run / "run.json", info)
+    print(f"Run: {run}", flush=True)
+    try:
+        execute(config, run, args.data_root, args.cache_root, args.project, device, stage)
+    except (Exception, KeyboardInterrupt) as exc:
+        write_json(run / "run.json", {**info, "status": "failed", "error": str(exc)})
+        raise
+    status = "trained" if stage == "train" else "complete"
+    write_json(run / "run.json", {**info, "status": status})
+
+
+if __name__ == "__main__":
+    main()

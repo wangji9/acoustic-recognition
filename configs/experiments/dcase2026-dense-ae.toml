@@ -1,0 +1,4 @@
+dataset = "dcase2026"
+experiment = "logmel-dense-ae"
+model = "dense_ae"
+epochs = 50

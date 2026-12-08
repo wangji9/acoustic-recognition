@@ -1,0 +1,2 @@
+dataset = "mimii_due"
+experiment = "logmel-knn-near"

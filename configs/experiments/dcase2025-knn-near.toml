@@ -1,0 +1,2 @@
+dataset = "dcase2025"
+experiment = "logmel-knn-near"

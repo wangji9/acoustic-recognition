@@ -81,7 +81,8 @@ class RelativeContext(nn.Module):
         background=self.background(environmental)
         reference_dist=(z-expected).square().mean(-1)
         background_dist=(z-background).square().mean(-1)
-        gap=reference_dist-(z-(z.sum(1,keepdim=True)-z)/(t-1)).square().mean(-1)
+        frozen_error=(z-(z.sum(1,keepdim=True)-z)/(t-1)).square().mean(-1)
+        gap=reference_dist-frozen_error
         concept_values=self.concepts(machine)
         concept=(concept_values-x[...,2*width+26:2*width+32]).square().mean(-1)
         effect_input=torch.cat((machine,expected,machine-expected),-1)
@@ -92,7 +93,8 @@ class RelativeContext(nn.Module):
         result=dict(context=reference_dist,relative=reference_dist-.25*background_dist,
                     counterfactual=(z-counterfactual).square().mean(-1),
                     effect=effect,
-                    gap=gap,concept=concept,concept_values=concept_values,machine=machine,env=env,expected=expected)
+                    gap=gap,frozen_error=frozen_error,concept=concept,concept_values=concept_values,
+                    machine=machine,env=env,expected=expected)
         return result
 
 
@@ -261,6 +263,7 @@ def fit(features,train,val,domains,config,device,on_epoch,on_validate,on_train,t
                 synthetic.append((raw-mid)/state["iqr"])
         reference=((stats-mid)/state["iqr"]).detach().clone()
         state["score_weights"]=rank_weights(reference,torch.stack(synthetic),config["score_weights"])
+        state["calibration_audit"]=audit_perturbations(model,normal,anchors,width,gen,state,config)
     if "routing" in config:
         normal=data[val]
         gen=torch.Generator(device=device).manual_seed(config["seed"]+500)
@@ -271,6 +274,26 @@ def fit(features,train,val,domains,config,device,on_epoch,on_validate,on_train,t
             paired=[((s-mid)/state["iqr"])@weights/weights.sum() for s in (stats,probe)]
         state.update(evidence_router.fit(normal,altered,*paired,width,config["route_budget"]))
     return {k:v.cpu() if isinstance(v,torch.Tensor) else v for k,v in state.items()},history
+
+
+@torch.inference_mode()
+def audit_perturbations(model,normal,anchors,width,generator,state,config):
+    observed=model(normal,anchors)
+    perturbed=model(environment(normal,width,generator),anchors)
+    audit=[]
+    for name in ("frozen_error","context","gap"):
+        a,b=(pool(r[name]) for r in (observed,perturbed))
+        audit.append(dict(kind="microphone_response",term=name,clips=len(a),
+                          median_absolute_change=float((b-a).abs().median()),pairwise_win_rate=""))
+    for family in range(6):
+        modified,_=mechanics(normal,width,generator,family)
+        affected=model(modified,anchors)
+        scores=[((columns(r,state,config)-state["calibration"])/state["iqr"]) @ state["score_weights"]
+                for r in (observed,affected)]
+        error=scores[1]-scores[0]
+        audit.append(dict(kind="synthetic_pair",term=family,clips=len(error),
+                          median_absolute_change=float(error.abs().median()),pairwise_win_rate=float((error>0).float().mean())))
+    return audit
 
 
 def rank_weights(normal,synthetic,initial):

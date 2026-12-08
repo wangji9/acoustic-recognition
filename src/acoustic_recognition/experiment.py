@@ -81,7 +81,7 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
     if stage in ("train", "train-test"):
         if keep_checkpoints:
             checkpoints.mkdir()
-        history, membership, validation_scores = [], [], []
+        history, membership, validation_scores, calibration_audit = [], [], [], []
         for index, section in enumerate(benchmark, 1):
             scope = {"machine": section.machine, "section": section.number,
                      "section_index": index, "section_total": len(benchmark)}
@@ -121,6 +121,8 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
                           normal_score_p95=float(np.quantile(normal_scores, 0.95)))
             if keep_checkpoints:
                 torch.save(state, checkpoints / f"{section.key}.pt")
+            calibration_audit.extend(dict(machine=section.machine,section=section.number,**row)
+                                     for row in state.get("calibration_audit",[]))
             if stage == "train-test":
                 fitted[section.key] = state
             history.extend({"machine": section.machine, "section": section.number, **row} for row in losses)
@@ -136,6 +138,8 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
         write_csv(run / "validation_scores.csv", validation_scores)
         if history:
             write_csv(run / "history.csv", history)
+        if calibration_audit:
+            write_csv(run/"calibration_audit.csv",calibration_audit)
     if stage == "train":
         return
 

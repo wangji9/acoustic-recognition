@@ -22,8 +22,10 @@ def report(root, directory):
             latest[name][seed]=path
     cells=[]
     diagnostics=[]
+    audits=[]
     for name,trials in sorted(latest.items()):
         for seed,path in trials.items():
+            audits.extend(dict(method=name,seed=seed,run=path.name,**row) for row in read_csv(path/"calibration_audit.csv"))
             predicted=defaultdict(list)
             refs=defaultdict(list)
             for row in read_csv(path/"predictions.csv"):
@@ -60,6 +62,8 @@ def report(root, directory):
     save(directory/"metrics-per-machine-and-seed.csv",cells)
     if diagnostics:
         save(directory/"domain-diagnostics.csv",diagnostics)
+    if audits:
+        save(directory/"counterfactual-calibration-audit.csv",audits)
     before="P1-StereoSpectrum-transition_ar-Future"
     after=before+"-ClipDensity-innovation"
     counts=[]

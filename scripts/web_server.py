@@ -203,7 +203,7 @@ def dev_diagnostic_plot(run: str, machine: Literal["ToyCar","ToyCarEmu","bearing
 
 @app.get("/api/lab/dev-reports/{filename}")
 def dev_report(filename: Literal["comparison.csv","metrics-per-machine-and-seed.csv","forecast-error-audit.csv",
-                                  "domain-diagnostics.csv","frequency-e6-seed42.csv"]):
+                                  "domain-diagnostics.csv","frequency-e6-seed42.csv","counterfactual-calibration-audit.csv"]):
     path=DEV_PARADIGMS/filename
     if not path.is_file():
         raise HTTPException(404)

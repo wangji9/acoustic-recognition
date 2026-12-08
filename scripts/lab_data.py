@@ -2,6 +2,8 @@
 
 from collections import defaultdict, deque
 import csv
+from datetime import datetime, timezone
+from functools import lru_cache
 import io
 import json
 from math import isfinite
@@ -170,6 +172,51 @@ def estimate(values):
     return {"mean": mean(values) * 100, "std": stdev(values) * 100 if len(values) > 1 else None}
 
 
+@lru_cache(maxsize=2048)
+def event_runtime(path, modified):
+    start = None
+    spans = []
+    for event in jsonl(path):
+        if event["phase"] == "started":
+            start = datetime.fromisoformat(event["time"])
+        elif event["phase"] in ("complete", "trained") and start is not None:
+            spans.append((datetime.fromisoformat(event["time"]) - start).total_seconds())
+            start = None
+        elif event["phase"] == "failed":
+            start = None
+    return sum(spans) if spans else None
+
+
+def runtime_seconds(meta, path):
+    # Legacy joint runs cover both splits and have no comparable per-split timer.
+    if meta["protocol"] != "section":
+        return None
+    events = path / "events.jsonl"
+    if events.is_file():
+        seconds = event_runtime(events, events.stat().st_mtime_ns)
+    else:
+        # Earlier runners created the UTC run ID and config together and wrote the
+        # summary at completion. Skip copied files whose original time was lost.
+        config, summary = path / "config.json", path / "summary.json"
+        if not config.is_file() or not summary.is_file():
+            return None
+        start = datetime.strptime(path.name.split("_", 1)[0], "%Y%m%dT%H%M%S%fZ")
+        start = start.replace(tzinfo=timezone.utc).timestamp()
+        end = summary.stat().st_mtime
+        seconds = end - start if end >= start and abs(config.stat().st_mtime - start) <= 2 else None
+    if seconds is None:
+        return None
+    if meta.get("model") == "fusion":
+        for member in meta["members"]:
+            directory = path.with_name(member)
+            info = read_json(directory / "run.json")
+            elapsed = runtime_seconds({**info, "protocol": "section"}, directory) if info else None
+            if elapsed is None:
+                return None
+            seconds += elapsed
+    return seconds
+
+
 def paper_rows(items, dataset, split, metric):
     grouped = defaultdict(dict)
     for meta, path in items:
@@ -182,20 +229,26 @@ def paper_rows(items, dataset, split, metric):
         for score, rows in modes.items():
             name = f'{meta["experiment"]} / {score}' if score else meta["experiment"]
             group = (meta["protocol"], name)
-            grouped[group].setdefault(meta["seed"] if meta["protocol"] == "section" else meta["key"], rows)
+            trial = meta["seed"] if meta["protocol"] == "section" else meta["key"]
+            if trial not in grouped[group]:
+                grouped[group][trial] = (rows, runtime_seconds(meta, path))
     tables = []
     for (protocol, name), trials in sorted(grouped.items(), key=lambda item: (
             ("official", "section", "legacy", "joint").index(item[0][0]), item[0][1])):
         cells = defaultdict(list)
-        for rows in trials.values():
+        for rows, _ in trials.values():
             by_machine = defaultdict(list)
             for row in rows:
                 by_machine[row["machine"]].append(row)
             for machine, machine_rows in by_machine.items():
                 cells[machine].append(value(machine_rows, metric))
+        times = [elapsed for _, elapsed in trials.values() if elapsed is not None]
+        duration = {"n": len(times), "mean": mean(times),
+                    "std": stdev(times) if len(times) > 1 else None} if times else None
         tables.append({"method": name, "protocol": protocol, "n": len(trials),
                        "machines": {key: estimate(values) for key, values in cells.items()},
-                       "total": estimate([value(rows, metric) for rows in trials.values()])})
+                       "total": estimate([value(rows, metric) for rows, _ in trials.values()]),
+                       "runtime_seconds": duration})
     machines = sorted({key for row in tables for key in row["machines"]}, key=str.casefold)
     return {"dataset": dataset, "split": split, "metric": metric, "machines": machines, "rows": tables}
 
@@ -205,11 +258,14 @@ def table_csv(table):
     stream = io.StringIO()
     writer = csv.writer(stream)
     writer.writerow(["Method", "Training protocol", "Runs", "Metric",
-                     *[f"{label} {stat} (%)" for label in columns for stat in ("mean", "sd")]])
+                     *[f"{label} {stat} (%)" for label in columns for stat in ("mean", "sd")],
+                     "Runtime mean (s)", "Runtime sd (s)", "Timed runs"])
     for row in table["rows"]:
         cells = {**row["machines"], "Total": row["total"]}
+        duration = row["runtime_seconds"] or {}
         writer.writerow([row["method"], row["protocol"], row["n"], METRIC_NAMES[table["metric"]],
-                         *[(cells.get(col) or {}).get(stat) for col in columns for stat in ("mean", "std")]])
+                         *[(cells.get(col) or {}).get(stat) for col in columns for stat in ("mean", "std")],
+                         duration.get("mean"), duration.get("std"), duration.get("n", 0)])
     return stream.getvalue()
 
 
@@ -219,21 +275,34 @@ def table_latex(table):
     metric_name = r"$\Omega$" if table["metric"] == "omega" else METRIC_NAMES[table["metric"]]
     title = (f'{metric_name} on {table["dataset"].upper()} {table["split"]} (\\%). '
              r"Values are means with sample standard deviations where available. "
+             r"Time is the mean wall-clock duration in seconds for one run. "
+             r"Fusion times sum all member runs and the fusion pass. "
              r"${}^{\dagger}$ marks historical joint Dev and Eval training.")
-    lines = ["% Requires booktabs from the AAAI Author Kit.", r"\begin{table*}[t]", r"\centering",
-             r"\caption{" + title + "}", r"\small", r"\setlength{\tabcolsep}{2pt}",
-             r"\begin{tabular}{lr" + "r" * len(columns) + "}", r"\toprule",
-             "Method & Runs & " + " & ".join(columns) + newline, r"\midrule"]
-    previous = None
+    lines = ["% Requires booktabs from the AAAI Author Kit."]
+    header = [r"\small", r"\setlength{\tabcolsep}{2pt}",
+              r"\begin{tabular}{lr" + "r" * (len(columns) + 1) + "}", r"\toprule",
+              "Method & Runs & " + " & ".join([*columns, "Time (s)"]) + newline, r"\midrule"]
+    footer = [r"\bottomrule", r"\end{tabular}", r"\end{table*}", ""]
     best = {}
     for candidate in (row for row in table["rows"] if row["protocol"] == "section"):
         for column, cell in {**candidate["machines"], "Total": candidate["total"]}.items():
             best[column] = max(best.get(column, 0), cell["mean"])
-    for row in table["rows"]:
+    previous = None
+    for index, row in enumerate(table["rows"]):
+        if index % 18 == 0:
+            if index:
+                lines.extend(footer)
+            caption = title if not index else title + " Continued."
+            lines.extend([r"\begin{table*}[t]", r"\centering", r"\caption{" + caption + "}", *header])
+            previous = None
         if previous is not None and previous != row["protocol"]:
             lines.append(r"\midrule")
         previous = row["protocol"]
         method = row["method"].replace(" (joint Dev/Eval)", "").replace("_", r"\_")
+        if len(method) > 28 and "-" in method and row["protocol"] == "section":
+            breaks = [position + 1 for position, char in enumerate(method) if char == "-"]
+            midpoint = min(breaks, key=lambda position: abs(len(method) / 2 - position))
+            method = r"\shortstack[l]{" + method[:midpoint] + r"\\" + method[midpoint:] + "}"
         if row["protocol"] == "joint":
             method += r"${}^{\dagger}$"
         cells = {**row["machines"], "Total": row["total"]}
@@ -249,8 +318,10 @@ def table_latex(table):
                 values.append(estimate_text if cell["std"] is None else
                               r"\shortstack[r]{" + estimate_text + r"\\"
                               + f'$\\pm {cell["std"]:.2f}$' + "}")
-        lines.append(" & ".join([method, str(row["n"]), *values]) + newline)
-    return "\n".join([*lines, r"\bottomrule", r"\end{tabular}", r"\end{table*}", ""])
+        duration = row["runtime_seconds"]
+        run_time = f'{duration["mean"]:.1f}' if duration else "--"
+        lines.append(" & ".join([method, str(row["n"]), *values, run_time]) + newline)
+    return "\n".join([*lines, *footer] if table["rows"] else lines)
 
 
 def domain_latex(meta, rows):

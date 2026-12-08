@@ -426,7 +426,7 @@ async function refreshTable() {
       return;
     }
     const columns = [...data.machines, "Total"];
-    const tbody = tableWith(container, ["方法", "运行数", ...columns], "paper-table");
+    const tbody = tableWith(container, ["方法", "运行数", ...columns, "运行时间（秒）"], "paper-table");
     const best = {};
     for (const row of data.rows.filter(row => row.protocol === "section")) {
       for (const [column, cell] of Object.entries({...row.machines, Total: row.total})) {
@@ -439,7 +439,7 @@ async function refreshTable() {
         group = row.protocol;
         const header = cellRow(tbody, [protocols[group]]);
         header.className = "group";
-        header.cells[0].colSpan = columns.length + 2;
+        header.cells[0].colSpan = columns.length + 3;
       }
       const formatted = row.method.replace(" (joint Dev/Eval)", " †");
       const tr = cellRow(tbody, [names[formatted] || formatted, row.n]);
@@ -452,6 +452,10 @@ async function refreshTable() {
         else td.textContent = output;
         tr.append(td);
       }
+      const duration = row.runtime_seconds;
+      const timeCell = make("td", duration ? duration.mean.toFixed(1) : "—");
+      if (duration) timeCell.title = duration.n + " 次计时" + (duration.std == null ? "" : " · 标准差 " + duration.std.toFixed(1) + " 秒");
+      tr.append(timeCell);
     }
   } catch (error) {
     if (token === generation) byId("paperTable").replaceChildren(make("div", error.message, "empty"));

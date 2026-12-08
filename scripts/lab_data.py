@@ -9,6 +9,7 @@ import json
 from math import isfinite
 from pathlib import Path
 from statistics import harmonic_mean, mean, stdev
+from zoneinfo import ZoneInfo
 
 
 METRICS = ("auc_source", "auc_target", "pauc", "omega")
@@ -217,10 +218,29 @@ def runtime_seconds(meta, path):
     return seconds
 
 
+def start_time(meta, path):
+    if meta["protocol"] == "section":
+        stamp = path.name.split("_", 1)[0]
+        return datetime.strptime(stamp, "%Y%m%dT%H%M%S%fZ").replace(tzinfo=timezone.utc)
+    if not (path / "live-run.json").is_file():
+        return None
+    for event in jsonl(path / "events.jsonl"):
+        if event["phase"] == "started":
+            return datetime.fromisoformat(event["time"])
+    return None
+
+
 def paper_rows(items, dataset, split, metric):
     grouped = defaultdict(dict)
+    first_attempts = {}
     for meta, path in items:
-        if meta["dataset"] != dataset or meta["status"] != "complete":
+        if meta["dataset"] != dataset:
+            continue
+        started = start_time(meta, path)
+        if meta["protocol"] == "section" and meta["split"] == split and started is not None:
+            name = meta["experiment"]
+            first_attempts[name] = min(first_attempts.get(name, started), started)
+        if meta["status"] != "complete":
             continue
         modes = defaultdict(list)
         for row in saved_metrics(meta, path):
@@ -231,24 +251,28 @@ def paper_rows(items, dataset, split, metric):
             group = (meta["protocol"], name)
             trial = meta["seed"] if meta["protocol"] == "section" else meta["key"]
             if trial not in grouped[group]:
-                grouped[group][trial] = (rows, runtime_seconds(meta, path))
+                grouped[group][trial] = (rows, runtime_seconds(meta, path), started)
     tables = []
     for (protocol, name), trials in sorted(grouped.items(), key=lambda item: (
             ("official", "section", "legacy", "joint").index(item[0][0]), item[0][1])):
         cells = defaultdict(list)
-        for rows, _ in trials.values():
+        for rows, _, _ in trials.values():
             by_machine = defaultdict(list)
             for row in rows:
                 by_machine[row["machine"]].append(row)
             for machine, machine_rows in by_machine.items():
                 cells[machine].append(value(machine_rows, metric))
-        times = [elapsed for _, elapsed in trials.values() if elapsed is not None]
+        times = [elapsed for _, elapsed, _ in trials.values() if elapsed is not None]
+        first = first_attempts.get(name) if protocol == "section" else min(
+            (started for _, _, started in trials.values() if started is not None), default=None)
         duration = {"n": len(times), "mean": mean(times),
                     "std": stdev(times) if len(times) > 1 else None} if times else None
         tables.append({"method": name, "protocol": protocol, "n": len(trials),
                        "machines": {key: estimate(values) for key, values in cells.items()},
-                       "total": estimate([value(rows, metric) for rows, _ in trials.values()]),
-                       "runtime_seconds": duration})
+                       "total": estimate([value(rows, metric) for rows, _, _ in trials.values()]),
+                       "runtime_seconds": duration,
+                       "started_at": first.astimezone(ZoneInfo("Asia/Shanghai")).isoformat(timespec="seconds") if first else None})
+    tables.sort(key=lambda row: (row["started_at"] is None, row["started_at"] or ""))
     machines = sorted({key for row in tables for key in row["machines"]}, key=str.casefold)
     return {"dataset": dataset, "split": split, "metric": metric, "machines": machines, "rows": tables}
 
@@ -259,13 +283,13 @@ def table_csv(table):
     writer = csv.writer(stream)
     writer.writerow(["Method", "Training protocol", "Runs", "Metric",
                      *[f"{label} {stat} (%)" for label in columns for stat in ("mean", "sd")],
-                     "Runtime mean (s)", "Runtime sd (s)", "Timed runs"])
+                     "Runtime mean (s)", "Runtime sd (s)", "Timed runs", "First start (UTC+08:00)"])
     for row in table["rows"]:
         cells = {**row["machines"], "Total": row["total"]}
         duration = row["runtime_seconds"] or {}
         writer.writerow([row["method"], row["protocol"], row["n"], METRIC_NAMES[table["metric"]],
                          *[(cells.get(col) or {}).get(stat) for col in columns for stat in ("mean", "std")],
-                         duration.get("mean"), duration.get("std"), duration.get("n", 0)])
+                         duration.get("mean"), duration.get("std"), duration.get("n", 0), row["started_at"]])
     return stream.getvalue()
 
 
@@ -277,11 +301,12 @@ def table_latex(table):
              r"Values are means with sample standard deviations where available. "
              r"Time is the mean wall-clock duration in seconds for one run. "
              r"Fusion times sum all member runs and the fusion pass. "
+             r"Start is the first recorded attempt in UTC+8. "
              r"${}^{\dagger}$ marks historical joint Dev and Eval training.")
     lines = ["% Requires booktabs from the AAAI Author Kit."]
-    header = [r"\small", r"\setlength{\tabcolsep}{2pt}",
-              r"\begin{tabular}{lr" + "r" * (len(columns) + 1) + "}", r"\toprule",
-              "Method & Runs & " + " & ".join([*columns, "Time (s)"]) + newline, r"\midrule"]
+    header = [r"\small", r"\setlength{\tabcolsep}{1.6pt}",
+              r"\begin{tabular}{lr" + "r" * (len(columns) + 2) + "}", r"\toprule",
+              "Method & Runs & " + " & ".join([*columns, "Time (s)", "First start"]) + newline, r"\midrule"]
     footer = [r"\bottomrule", r"\end{tabular}", r"\end{table*}", ""]
     best = {}
     for candidate in (row for row in table["rows"] if row["protocol"] == "section"):
@@ -320,7 +345,9 @@ def table_latex(table):
                               + f'$\\pm {cell["std"]:.2f}$' + "}")
         duration = row["runtime_seconds"]
         run_time = f'{duration["mean"]:.1f}' if duration else "--"
-        lines.append(" & ".join([method, str(row["n"]), *values, run_time]) + newline)
+        started = row["started_at"]
+        start_cell = r"\shortstack[r]{" + started[:10] + r"\\" + started[11:19] + "}" if started else "--"
+        lines.append(" & ".join([method, str(row["n"]), *values, run_time, start_cell]) + newline)
     return "\n".join([*lines, *footer] if table["rows"] else lines)
 
 

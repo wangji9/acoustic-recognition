@@ -29,4 +29,5 @@
 #replayTable .replay-eval,#replayTable .replay-dev{border-bottom:1px solid #8e99a5}
 #replayTable .replay-model{position:sticky;left:0;text-align:left;background:#fff;z-index:1}
 #replayTable .replay-best{font-weight:700}
+#replayTable tr:not(.replay-archive)+tr.replay-archive td{border-top:1px solid #8e99a5}
 @media(max-width:850px){.iter-layout{grid-template-columns:minmax(0,1fr)}.iter-layout aside{border:0;padding:0}}

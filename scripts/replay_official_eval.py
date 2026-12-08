@@ -17,7 +17,7 @@ from acoustic_recognition.benchmark_data import labels_from_names, sections
 from acoustic_recognition.evaluation import metrics_for_section, summarize
 from acoustic_recognition.experiment import DEFAULTS
 from acoustic_recognition.fusion import run_fusion
-from lab_data import normal_reference_scores, read_csv, read_json
+from lab_data import catalog, normal_reference_scores, read_csv, read_json, saved_metrics
 from report_six_directions import save
 
 
@@ -161,6 +161,22 @@ def evaluate_saved(path):
 
 
 def joined_leaderboard(output,scores,expected):
+    archive=Path.cwd()/"artifacts"
+    historical={}
+    for meta,path in catalog(archive/"dcase-baseline",archive/"dcase-baseline",archive/"sota-benchmarks",lambda _:False,None):
+        if meta["protocol"]=="section" or meta["status"]!="complete":
+            continue
+        grouped=defaultdict(list)
+        for row in saved_metrics(meta,path):
+            grouped[row["score"],row["split"].title()].append(row)
+        for (backend,split),rows in grouped.items():
+            machines=EVAL_MACHINES if split=="Eval" else DEV_MACHINES
+            if {r["machine"] for r in rows}!=set(machines):
+                continue
+            name=f'{meta["experiment"]} / {backend}'
+            historical[name]=meta["protocol"]
+            scores[name][split].append(rows)
+            expected[name]=max(expected[name],len(scores[name][split]))
     variants=[]
     for name,splits in sorted(scores.items()):
         entry={"method":name}
@@ -179,8 +195,10 @@ def joined_leaderboard(output,scores,expected):
             entry[split]={"seeds":len(records),"omega":mean(omega),"omega_sd":stdev(omega) if len(omega)>1 else None,
                           "machines":{m:{k:mean(col) for k,col in row.items()} for m,row in lists.items()}}
         entry["expected"]=expected[name]
+        if name in historical:
+            entry["archive_protocol"]=historical[name]
         variants.append(entry)
-    variants.sort(key=lambda row:row.get("Eval",{}).get("omega",-1),reverse=True)
+    variants.sort(key=lambda row:(bool(row.get("archive_protocol")),-row.get("Eval",{}).get("omega",-1)))
     pending=output/".leaderboard.json.pending"
     pending.write_text(json.dumps(variants,ensure_ascii=False),encoding="utf-8")
     pending.replace(output/"leaderboard.json")
@@ -188,7 +206,7 @@ def joined_leaderboard(output,scores,expected):
                         ("threshold",("f1","recall","precision"))):
         columns=[]
         for entry in variants:
-            row={"Model":entry["method"]}
+            row={"Model":entry["method"],"Protocol":entry.get("archive_protocol","official Eval replay")}
             for split,machines in (("Eval",EVAL_MACHINES),("Dev",DEV_MACHINES)):
                 if view=="threshold" and split=="Dev":
                     continue

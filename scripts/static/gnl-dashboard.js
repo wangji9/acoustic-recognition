@@ -63,10 +63,11 @@
     if (!replay) return;
     const view=get("replayView").value,query=get("replaySearch").value.toLowerCase();
     const coverage=new Map(replay.coverage.map(r=>[r.method,r]));
-    const done=replay.leaderboard.filter(r=>r.Eval?.seeds===r.expected).length;
-    const seeds=replay.leaderboard.reduce((a,r)=>a+(r.Eval?.seeds||0),0);
-    const total=replay.leaderboard.reduce((a,r)=>a+r.expected,0);
-    get("replayCoverage").textContent=done+"/"+replay.leaderboard.length+" 个模型完整 · "+seeds+"/"+total+" 个种子";
+    const tracked=replay.leaderboard.filter(r=>!r.archive_protocol);
+    const done=tracked.filter(r=>r.Eval?.seeds===r.expected).length;
+    const seeds=tracked.reduce((a,r)=>a+(r.Eval?.seeds||0),0);
+    const total=tracked.reduce((a,r)=>a+r.expected,0);
+    get("replayCoverage").textContent=done+"/"+tracked.length+" 个模型完整 · "+seeds+"/"+total+" 个种子";
     get("replayDownload").href="/api/lab/official-replay/leaderboard-"+view+".csv";
     get("replayTex").href="/api/lab/official-replay/leaderboard-"+view+".tex";
     const fields={
@@ -96,10 +97,14 @@
     const body=grid.createTBody();
     const ranked=replay.leaderboard.filter(row=>row.method.toLowerCase().includes(query));
     const bestOmega=Object.fromEntries(splits.map(([split])=>[split,
-      Math.max(...replay.leaderboard.filter(r=>r[split]?.seeds===r.expected).map(r=>r[split].omega))]));
+      Math.max(...tracked.filter(r=>r[split]?.seeds===r.expected).map(r=>r[split].omega))]));
     for (const row of ranked) {
       const tr=body.insertRow(),state=coverage.get(row.method);
       const label=tr.insertCell();label.className="replay-model";label.textContent=row.method;
+      if(row.archive_protocol){
+        tr.className="replay-archive";
+        label.title=row.archive_protocol==="joint"?"历史合训成绩":"已归档结果";
+      }
       const seed=tr.insertCell();
       seed.textContent=(row.Eval?.seeds||0)+"/"+row.expected;
       if(state?.issues.length) seed.title=state.issues.map(i=>i.seed+" · "+i.status+" "+i.error).join("\n");

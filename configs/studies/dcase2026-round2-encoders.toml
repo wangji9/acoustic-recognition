@@ -1,0 +1,12 @@
+seeds = [42, 13711, 2026]
+fusion = []
+
+[eval]
+# Each encoder variant was chosen by the three-seed Dev Omega comparison under the same two scoring heads.
+groups = [
+  ["fisher-prototype", "beats-prototype", "eat-prototype"],
+  ["encodec-prototype", "ced-prototype", "clap-prototype"],
+  ["openbeats-prototype", "panns-prototype", "qwen-omni-audio-prototype", "wav2vec2-prototype"],
+  ["spectrum-prototype", "stereo-spectrum-prototype", "modulation-prototype",
+   "na-beats-time-mean-prototype", "na-beats-condition-adapter-es100", "na-beats-masked-context-es100"],
+]

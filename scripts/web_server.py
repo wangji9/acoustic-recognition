@@ -1,4 +1,4 @@
-"""Web dashboard and training controller for DCASE 2026 Task 2 on port 13003."""
+"""Web dashboard, MATLAB figure gallery, AAAI experiment tracker, and training controller on port 13003."""
 
 from __future__ import annotations
 
@@ -24,16 +24,25 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import visualize_dcase_training as vdt  # noqa: E402
+from experiment_registry import load_registry, save_registry  # noqa: E402
 
 PROJECT = SCRIPTS_DIR.parent
 WORK = vdt.WORK
+DATASETS_ART = PROJECT / "artifacts/datasets"
+EXP_ART = PROJECT / "artifacts/experiments"
+SOTA_ART = PROJECT / "artifacts/sota-benchmarks"
 LOGS_DIR = PROJECT / "logs"
 RUNNER_LOG = LOGS_DIR / "train-runner.log"
 STATIC_DIR = SCRIPTS_DIR / "static"
 
-app = FastAPI(title="Acoustic Recognition Training Monitor")
-WORK.mkdir(parents=True, exist_ok=True)
+for d in (WORK, DATASETS_ART, EXP_ART, SOTA_ART, LOGS_DIR):
+    d.mkdir(parents=True, exist_ok=True)
+
+app = FastAPI(title="Acoustic Recognition AAAI Research & Training Monitor")
 app.mount("/runs", StaticFiles(directory=str(WORK)), name="runs")
+app.mount("/datasets-artifacts", StaticFiles(directory=str(DATASETS_ART)), name="datasets-artifacts")
+app.mount("/experiments-artifacts", StaticFiles(directory=str(EXP_ART)), name="experiments-artifacts")
+app.mount("/sota-artifacts", StaticFiles(directory=str(SOTA_ART)), name="sota-artifacts")
 
 _proc_lock = threading.Lock()
 _runner_proc: subprocess.Popen | None = None
@@ -46,6 +55,16 @@ class StartTrainRequest(BaseModel):
     epochs: int = Field(default=100, ge=1, le=500)
     jobs: int = Field(default=4, ge=1, le=8)
     force: bool = Field(default=False)
+
+
+class StartSotaRequest(BaseModel):
+    model: str = Field(default="all")
+    epochs: int = Field(default=15, ge=1, le=200)
+
+
+class NoteUpdateRequest(BaseModel):
+    exp_id: str
+    notes: str
 
 
 def _is_run_locked(run_dir: Path) -> bool:
@@ -198,12 +217,74 @@ def get_status(epochs: int = 100):
     }
 
 
+@app.get("/api/datasets")
+def get_datasets():
+    p = DATASETS_ART / "dataset_summary.json"
+    if not p.is_file():
+        return {"datasets": {}, "figures": {"overview": [], "acoustics": []}}
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+@app.get("/api/experiments")
+def get_experiments():
+    exps = load_registry()
+    figs = sorted([p.name for p in (EXP_ART / "figures").glob("*.png")]) if (EXP_ART / "figures").is_dir() else []
+    return {"experiments": exps, "figures": figs}
+
+
+@app.post("/api/experiments/note")
+def update_experiment_note(req: NoteUpdateRequest):
+    exps = load_registry()
+    found = False
+    for e in exps:
+        if e.get("id") == req.exp_id:
+            e["notes"] = req.notes
+            found = True
+            break
+    if not found:
+        raise HTTPException(status_code=404, detail="Experiment not found")
+    save_registry(exps)
+    return {"status": "updated"}
+
+
+@app.get("/api/figures")
+def get_figures():
+    groups = []
+    # Baseline runs
+    if WORK.is_dir():
+        for p in sorted(WORK.iterdir(), reverse=True):
+            mfig = p / "matlab_figures"
+            if p.is_dir() and mfig.is_dir():
+                pngs = sorted([f.name for f in mfig.glob("*.png")])
+                if pngs:
+                    groups.append({
+                        "id": f"baseline-{p.name}",
+                        "label": f"DCASE Official AE ({p.name})",
+                        "base_url": f"/runs/{p.name}/matlab_figures",
+                        "figures": pngs,
+                    })
+    # SOTA runs
+    if SOTA_ART.is_dir():
+        for p in sorted(SOTA_ART.iterdir()):
+            mfig = p / "matlab_figures"
+            if p.is_dir() and mfig.is_dir():
+                pngs = sorted([f.name for f in mfig.glob("*.png")])
+                if pngs:
+                    groups.append({
+                        "id": f"sota-{p.name}",
+                        "label": f"{p.name}",
+                        "base_url": f"/sota-artifacts/{p.name}/matlab_figures",
+                        "figures": pngs,
+                    })
+    return {"groups": groups}
+
+
 @app.post("/api/train/start")
 def start_training(req: StartTrainRequest):
     global _runner_proc, _runner_epochs, _runner_started_at, _runner_last_exit
     with _proc_lock:
         if _runner_proc is not None and _runner_proc.poll() is None:
-            raise HTTPException(status_code=409, detail=f"Training already running (epochs={_runner_epochs}, pid={_runner_proc.pid})")
+            raise HTTPException(status_code=409, detail=f"Training already running (pid={_runner_proc.pid})")
         run_dir = WORK / f"epochs-{req.epochs}"
         if _is_run_locked(run_dir):
             raise HTTPException(status_code=409, detail=f"CLI training already holds lock on epochs-{req.epochs}")
@@ -227,6 +308,32 @@ def start_training(req: StartTrainRequest):
         _runner_started_at = time.time()
         _runner_last_exit = None
         return {"status": "started", "pid": _runner_proc.pid, "epochs": req.epochs, "jobs": req.jobs, "force": req.force}
+
+
+@app.post("/api/sota/run")
+def start_sota(req: StartSotaRequest):
+    global _runner_proc, _runner_epochs, _runner_started_at, _runner_last_exit
+    with _proc_lock:
+        if _runner_proc is not None and _runner_proc.poll() is None:
+            raise HTTPException(status_code=409, detail=f"A training process is already running (pid={_runner_proc.pid})")
+        LOGS_DIR.mkdir(parents=True, exist_ok=True)
+        cmd = [
+            sys.executable, "-u", str(SCRIPTS_DIR / "run_sota_benchmark.py"),
+            "--model", req.model,
+            "--epochs", str(req.epochs),
+        ]
+        log_fh = RUNNER_LOG.open("w", encoding="utf-8")
+        _runner_proc = subprocess.Popen(
+            cmd,
+            cwd=str(PROJECT),
+            stdout=log_fh,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        _runner_epochs = req.epochs
+        _runner_started_at = time.time()
+        _runner_last_exit = None
+        return {"status": "started", "pid": _runner_proc.pid, "model": req.model, "epochs": req.epochs}
 
 
 @app.post("/api/train/stop")

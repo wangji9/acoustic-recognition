@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DCASE 2026 Task 2 声学异常检测 · 训练监控面板</title>
+  <title>DCASE 2026 Task 2 声学异常检测 · AAAI 实验与训练监控平台</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -26,15 +26,27 @@
       color: var(--text);
       line-height: 1.5;
     }
-    .container { max-width: 1400px; margin: 0 auto; padding: 20px; }
+    .container { max-width: 1440px; margin: 0 auto; padding: 18px 20px; }
     header {
-      display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between;
-      background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px 20px; margin-bottom: 18px;
+      display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 18px; margin-bottom: 14px;
     }
-    h1 { margin: 0; font-size: 20px; font-weight: 700; }
-    .subtitle { color: var(--muted); font-size: 13px; margin-top: 2px; }
+    h1 { margin: 0; font-size: 19px; font-weight: 700; }
+    .subtitle { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+    .nav-tabs {
+      display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px;
+      border-bottom: 1px solid var(--border); padding-bottom: 10px;
+    }
+    .nav-tab {
+      background: var(--panel); color: var(--muted); border: 1px solid var(--border);
+      padding: 8px 16px; border-radius: 8px; font-size: 13.5px; font-weight: 600; cursor: pointer;
+    }
+    .nav-tab.active { background: var(--blue); color: #082f49; border-color: var(--blue); }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
     .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-    select, input[type="number"] {
+    select, input[type="number"], input[type="text"] {
       background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
       border-radius: 8px; padding: 6px 10px; font-size: 13px;
     }
@@ -56,26 +68,30 @@
     .badge-idle { background: rgba(148,163,184,0.18); color: var(--muted); border: 1px solid rgba(148,163,184,0.3); }
     .badge-scoring { background: rgba(251,191,36,0.18); color: var(--yellow); border: 1px solid rgba(251,191,36,0.4); }
 
-    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 16px; }
+    .grid-2 { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; margin-bottom: 16px; }
+    .fig-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 16px; margin-bottom: 16px; }
+    @media (max-width: 1024px) { .grid-2, .fig-grid { grid-template-columns: 1fr; } }
+
     .card {
       background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;
     }
     .card-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-    .card-val { font-size: 22px; font-weight: 700; }
+    .card-val { font-size: 21px; font-weight: 700; }
     .card-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
 
-    .grid-2 { display: grid; grid-template-columns: 1.25fr 1fr; gap: 18px; margin-bottom: 18px; }
-    @media (max-width: 1024px) { .grid-2 { grid-template-columns: 1fr; } }
-
     .section-title {
-      display: flex; align-items: center; justify-content: space-between; margin: 0 0 12px 0; font-size: 15px; font-weight: 600;
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+      margin: 0 0 12px 0; font-size: 15px; font-weight: 600;
     }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
     th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
     th { color: var(--muted); font-weight: 600; font-size: 12px; }
-    tbody tr { cursor: pointer; transition: background 0.12s; }
-    tbody tr:hover { background: rgba(56,189,248,0.08); }
+    tbody tr { transition: background 0.12s; }
+    tbody tr.clickable { cursor: pointer; }
+    tbody tr.clickable:hover { background: rgba(56,189,248,0.08); }
     tbody tr.selected { background: rgba(56,189,248,0.16); }
+
     .progress-bar { width: 100%; height: 6px; background: var(--panel-2); border-radius: 999px; overflow: hidden; }
     .progress-fill { height: 100%; background: var(--blue); transition: width 0.3s; }
     .progress-fill.done { background: var(--green); }
@@ -85,146 +101,233 @@
     .legend span { display: inline-flex; align-items: center; gap: 6px; }
     .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 
-    .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+    .tabs { display: flex; gap: 8px; }
     .tab { background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); padding: 5px 12px; border-radius: 8px; font-size: 12px; cursor: pointer; }
     .tab.active { background: var(--blue); color: #082f49; border-color: var(--blue); font-weight: 700; }
+
+    .fig-card {
+      background: #ffffff; color: #0f172a; border-radius: 10px; padding: 10px; border: 1px solid var(--border);
+    }
+    .fig-card img { width: 100%; height: auto; display: block; border-radius: 4px; cursor: zoom-in; }
+    .fig-caption {
+      display: flex; justify-content: space-between; align-items: center; padding-top: 8px;
+      font-size: 12.5px; font-weight: 600; color: #334155;
+    }
+    .fig-caption a { color: #0284c7; text-decoration: none; font-size: 12px; margin-left: 10px; }
+    .fig-caption a:hover { text-decoration: underline; }
 
     pre.log-box {
       background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px;
       padding: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 12px; color: #cbd5e1; max-height: 280px; overflow-y: auto; white-space: pre-wrap; margin: 0;
+      font-size: 12px; color: #cbd5e1; max-height: 260px; overflow-y: auto; white-space: pre-wrap; margin: 0;
     }
+    .delta-pos { color: var(--green); font-weight: 700; }
+    .delta-neg { color: var(--red); font-weight: 700; }
     a.link { color: var(--blue); text-decoration: none; font-size: 13px; }
     a.link:hover { text-decoration: underline; }
+
+    #imgModal {
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.86); z-index: 9999;
+      align-items: center; justify-content: center; padding: 24px; cursor: zoom-out;
+    }
+    #imgModal img { max-width: 96vw; max-height: 94vh; background: #fff; border-radius: 8px; padding: 6px; }
   </style>
 </head>
 <body>
 <div class="container">
   <header>
     <div>
-      <h1>DCASE 2026 Task 2 声学异常检测训练监控 <span id="statusBadge" class="badge badge-idle">加载中</span></h1>
-      <div class="subtitle">命令行训练实时监控 · 端口 13003 · 12台机器 (7 Dev + 5 Eval) Autoencoder Baseline</div>
+      <h1>DCASE 2026 Task 2 声学异常检测 · AAAI 实验与训练监控平台 <span id="statusBadge" class="badge badge-idle">加载中</span></h1>
+      <div class="subtitle">端口 13003 · 多数据集统计 · MATLAB 300-DPI 论文图表 · Baseline vs SOTA 迭代历史</div>
     </div>
     <div class="controls">
       <label class="inline">查看轮次:
         <select id="runSelect"></select>
       </label>
       <label class="inline">Epochs:
-        <input id="inputEpochs" type="number" min="1" max="500" value="100" style="width:72px" />
+        <input id="inputEpochs" type="number" min="1" max="500" value="100" style="width:70px" />
       </label>
       <label class="inline">Jobs:
-        <input id="inputJobs" type="number" min="1" max="8" value="4" style="width:58px" />
+        <input id="inputJobs" type="number" min="1" max="8" value="4" style="width:56px" />
       </label>
-      <label class="inline">
-        <input id="inputForce" type="checkbox" /> 从头重训
-      </label>
-      <button id="btnStart" class="btn-primary" onclick="startTrain()">启动训练</button>
-      <button id="btnStop" class="btn-danger" onclick="stopTrain()" disabled>停止训练</button>
-      <a id="staticReportLink" class="link" href="#" target="_blank" style="display:none">静态完整报告 ↗</a>
+      <label class="inline"><input id="inputForce" type="checkbox" /> 重训</label>
+      <button id="btnStart" class="btn-primary" onclick="startTrain()">启动 Baseline</button>
+      <button id="btnStop" class="btn-danger" onclick="stopTrain()" disabled>停止</button>
     </div>
   </header>
 
-  <div class="grid-4">
-    <div class="card">
-      <div class="card-label">总体进度</div>
-      <div class="card-val" id="cardProgress">- / 12</div>
-      <div class="progress-bar" style="margin-top:8px"><div id="overallBar" class="progress-fill" style="width:0%"></div></div>
-      <div class="card-sub" id="cardRunName">-</div>
-    </div>
-    <div class="card">
-      <div class="card-label">GPU 状态</div>
-      <div class="card-val" id="cardGpuUtil">-</div>
-      <div class="card-sub" id="cardGpuInfo">检测中...</div>
-    </div>
-    <div class="card">
-      <div class="card-label">Dev Official Score (MSE / MAHALA)</div>
-      <div class="card-val" id="cardDevScore">-</div>
-      <div class="card-sub">AUCsource / AUCtarget / pAUC 调和平均</div>
-    </div>
-    <div class="card">
-      <div class="card-label">Eval Official Score (MSE / MAHALA)</div>
-      <div class="card-val" id="cardEvalScore">-</div>
-      <div class="card-sub">AUCsource / AUCtarget / pAUC 调和平均</div>
-    </div>
+  <div class="nav-tabs">
+    <button class="nav-tab active" onclick="switchTab('tabMonitor', this)">1. 实时训练监控</button>
+    <button class="nav-tab" onclick="switchTab('tabDatasets', this)">2. 数据集统计与声学分析 (MATLAB)</button>
+    <button class="nav-tab" onclick="switchTab('tabFigures', this)">3. 训练过程与结果图表 (MATLAB)</button>
+    <button class="nav-tab" onclick="switchTab('tabExperiments', this)">4. AAAI 实验历史与 SOTA 对比</button>
   </div>
 
-  <div class="grid-2">
-    <div class="card">
+  <!-- TAB 1: MONITOR -->
+  <div id="tabMonitor" class="tab-pane active">
+    <div class="grid-4">
+      <div class="card">
+        <div class="card-label">总体进度</div>
+        <div class="card-val" id="cardProgress">- / 12</div>
+        <div class="progress-bar" style="margin-top:8px"><div id="overallBar" class="progress-fill" style="width:0%"></div></div>
+        <div class="card-sub" id="cardRunName">-</div>
+      </div>
+      <div class="card">
+        <div class="card-label">GPU 状态</div>
+        <div class="card-val" id="cardGpuUtil">-</div>
+        <div class="card-sub" id="cardGpuInfo">检测中...</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Dev Official Score (MSE / MAHALA)</div>
+        <div class="card-val" id="cardDevScore">-</div>
+        <div class="card-sub">AUCsource / AUCtarget / pAUC 调和平均</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Eval Official Score (MSE / MAHALA)</div>
+        <div class="card-val" id="cardEvalScore">-</div>
+        <div class="card-sub">AUCsource / AUCtarget / pAUC 调和平均</div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="section-title">
+          <span>12台机器实时训练状态 (点击行查看Loss曲线)</span>
+          <span class="subtitle" id="lastUpdated">-</span>
+        </div>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr><th>集合</th><th>机器</th><th>状态</th><th>轮次</th><th>Train Loss</th><th>Val Loss</th></tr>
+            </thead>
+            <tbody id="machineTable"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title">
+          <span id="chartTitle">Loss 曲线</span>
+          <span class="subtitle" id="chartSubtitle">选择左侧机器查看</span>
+        </div>
+        <div class="chart-box">
+          <svg id="lossSvg" viewBox="0 0 600 320" width="100%" height="320"></svg>
+          <div class="legend">
+            <span><i class="dot" style="background:#38bdf8"></i> Train Loss</span>
+            <span><i class="dot" style="background:#fb923c"></i> Val Loss</span>
+            <span><i class="dot" style="background:#34d399"></i> Recon Source</span>
+            <span><i class="dot" style="background:#c084fc"></i> Recon Target</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
       <div class="section-title">
-        <span>12台机器实时训练状态 (点击行查看Loss曲线)</span>
-        <span class="subtitle" id="lastUpdated">-</span>
+        <span>DCASE 官方评估指标明细</span>
+        <div class="tabs">
+          <span class="tab active" onclick="setMetricFilter('dev', 'MSE', this)">Dev · MSE</span>
+          <span class="tab" onclick="setMetricFilter('dev', 'MAHALA', this)">Dev · MAHALA</span>
+          <span class="tab" onclick="setMetricFilter('eval', 'MSE', this)">Eval · MSE</span>
+          <span class="tab" onclick="setMetricFilter('eval', 'MAHALA', this)">Eval · MAHALA</span>
+        </div>
       </div>
       <div style="overflow-x:auto">
         <table>
           <thead>
-            <tr>
-              <th>集合</th>
-              <th>机器</th>
-              <th>状态</th>
-              <th>轮次</th>
-              <th>Train Loss</th>
-              <th>Val Loss</th>
-            </tr>
+            <tr><th>机器</th><th>AUC</th><th>AUC source</th><th>AUC target</th><th>pAUC</th><th>Precision</th><th>Recall</th><th>F1</th></tr>
           </thead>
-          <tbody id="machineTable"></tbody>
+          <tbody id="metricsTable"></tbody>
         </table>
       </div>
     </div>
 
     <div class="card">
       <div class="section-title">
-        <span id="chartTitle">Loss 曲线</span>
-        <span class="subtitle" id="chartSubtitle">选择左侧机器查看</span>
+        <span>实时训练日志</span>
+        <span class="subtitle">logs/train-runner.log 或最近机器日志</span>
       </div>
-      <div class="chart-box">
-        <svg id="lossSvg" viewBox="0 0 600 320" width="100%" height="320"></svg>
-        <div class="legend">
-          <span><i class="dot" style="background:#38bdf8"></i> Train Loss</span>
-          <span><i class="dot" style="background:#fb923c"></i> Val Loss</span>
-          <span><i class="dot" style="background:#34d399"></i> Recon Source</span>
-          <span><i class="dot" style="background:#c084fc"></i> Recon Target</span>
+      <pre id="logBox" class="log-box">等待日志...</pre>
+    </div>
+  </div>
+
+  <!-- TAB 2: DATASETS & ACOUSTICS -->
+  <div id="tabDatasets" class="tab-pane">
+    <div class="grid-4" id="datasetCards"></div>
+
+    <div class="card" style="margin-bottom:16px">
+      <div class="section-title"><span>数据集与机器分布统计</span></div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead>
+            <tr><th>数据集</th><th>机器类别</th><th>总样本数</th><th>训练集</th><th>测试集</th><th>Normal</th><th>Anomaly</th><th>Source / Target</th><th>总时长 (h)</th><th>采样率</th></tr>
+          </thead>
+          <tbody id="datasetTable"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:16px">
+      <div class="section-title"><span>多数据集统计概览图 (MATLAB 300-DPI)</span></div>
+      <div class="fig-grid" id="datasetOverviewFigs"></div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">
+        <span>Normal vs Anomalous 声学信号对比图 (MATLAB 7联图: 波形 / Welch PSD / STFT / 128-band Log-Mel)</span>
+        <select id="acousticSelect" onchange="renderSelectedAcoustic()"></select>
+      </div>
+      <div id="acousticFigContainer"></div>
+    </div>
+  </div>
+
+  <!-- TAB 3: MATLAB TRAINING & RESULT FIGURES -->
+  <div id="tabFigures" class="tab-pane">
+    <div class="card" style="margin-bottom:16px">
+      <div class="section-title">
+        <span>训练过程与评估结果可视化 (MATLAB 300-DPI 论文质量，支持 PDF 矢量导出)</span>
+        <select id="figureRunSelect" onchange="renderRunFigures()"></select>
+      </div>
+      <div class="fig-grid" id="runFiguresGrid"></div>
+    </div>
+  </div>
+
+  <!-- TAB 4: AAAI EXPERIMENT HISTORY & SOTA -->
+  <div id="tabExperiments" class="tab-pane">
+    <div class="card" style="margin-bottom:16px">
+      <div class="section-title">
+        <span>AAAI 实验迭代历史与同数据集 Baseline / SOTA 对比 (DCASE2026-Task2)</span>
+        <div class="controls">
+          <select id="sotaModelSelect">
+            <option value="all">全部 SOTA (ConvAE-SE + ResNet-SC-AdaCos)</option>
+            <option value="convae_se">ConvAE-SE</option>
+            <option value="resnet_sc_adacos">ResNet-SC-AdaCos (SOTA)</option>
+          </select>
+          <input id="sotaEpochs" type="number" min="1" max="200" value="15" style="width:68px" />
+          <button class="btn-primary" onclick="runSota()">运行 SOTA 对比实验</button>
         </div>
       </div>
-    </div>
-  </div>
-
-  <div class="card" style="margin-bottom:18px">
-    <div class="section-title">
-      <span>DCASE 官方评估指标明细</span>
-      <div class="tabs">
-        <span class="tab active" onclick="setMetricFilter('dev', 'MSE', this)">Dev · MSE</span>
-        <span class="tab" onclick="setMetricFilter('dev', 'MAHALA', this)">Dev · MAHALA</span>
-        <span class="tab" onclick="setMetricFilter('eval', 'MSE', this)">Eval · MSE</span>
-        <span class="tab" onclick="setMetricFilter('eval', 'MAHALA', this)">Eval · MAHALA</span>
+      <div style="overflow-x:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>实验 ID</th><th>模型名称</th><th>方法类别</th><th>数据集</th><th>Epochs</th>
+              <th>Dev Official</th><th>Eval Official</th><th>均分 (Mean)</th><th>相对 Baseline Δ</th><th>备注 (可编辑)</th><th>时间</th>
+            </tr>
+          </thead>
+          <tbody id="expTable"></tbody>
+        </table>
       </div>
     </div>
-    <div style="overflow-x:auto">
-      <table>
-        <thead>
-          <tr>
-            <th>机器</th>
-            <th>AUC</th>
-            <th>AUC source</th>
-            <th>AUC target</th>
-            <th>pAUC</th>
-            <th>Precision</th>
-            <th>Recall</th>
-            <th>F1</th>
-          </tr>
-        </thead>
-        <tbody id="metricsTable"></tbody>
-      </table>
-    </div>
-  </div>
 
-  <div class="card">
-    <div class="section-title">
-      <span>实时训练日志</span>
-      <span class="subtitle">logs/train-runner.log 或最近机器日志</span>
+    <div class="card">
+      <div class="section-title"><span>模型对比与迭代趋势图 (MATLAB 300-DPI)</span></div>
+      <div class="fig-grid" id="expFiguresGrid"></div>
     </div>
-    <pre id="logBox" class="log-box">等待日志...</pre>
   </div>
 </div>
+
+<div id="imgModal" onclick="this.style.display='none'"><img id="modalImg" src="" /></div>
 
 <script>
 let currentEpochs = 100;
@@ -232,12 +335,37 @@ let selectedKey = null;
 let metricMode = 'dev';
 let metricScore = 'MSE';
 let latestData = null;
+let datasetData = null;
+let figuresData = null;
 
-function fmt(v, digits = 4) {
-  return (v === null || v === undefined || Number.isNaN(v)) ? '-' : Number(v).toFixed(digits);
+function fmt(v, d = 4) { return (v === null || v === undefined || Number.isNaN(v)) ? '-' : Number(v).toFixed(d); }
+function pct(v) { return (v === null || v === undefined || Number.isNaN(v)) ? '-' : (Number(v) * 100).toFixed(2) + '%'; }
+function zoomImg(src) { document.getElementById('modalImg').src = src; document.getElementById('imgModal').style.display = 'flex'; }
+
+function switchTab(id, btn) {
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-tab').forEach(b => b.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  btn.classList.add('active');
+  if (id === 'tabDatasets') loadDatasets();
+  if (id === 'tabFigures') loadFigures();
+  if (id === 'tabExperiments') loadExperiments();
 }
-function pct(v) {
-  return (v === null || v === undefined || Number.isNaN(v)) ? '-' : (Number(v) * 100).toFixed(2) + '%';
+
+function makeFigCard(pngUrl, title) {
+  const pdfUrl = pngUrl.replace(/\.png$/, '.pdf');
+  return `
+    <div class="fig-card">
+      <img src="${pngUrl}" onclick="zoomImg('${pngUrl}')" loading="lazy" />
+      <div class="fig-caption">
+        <span>${title}</span>
+        <span>
+          <a href="${pngUrl}" download>PNG (300dpi)</a>
+          <a href="${pdfUrl}" download>PDF (矢量)</a>
+        </span>
+      </div>
+    </div>
+  `;
 }
 
 async function fetchRuns() {
@@ -248,8 +376,7 @@ async function fetchRuns() {
   sel.innerHTML = '';
   if (!data.runs.length) {
     const opt = document.createElement('option');
-    opt.value = currentEpochs;
-    opt.textContent = `epochs-${currentEpochs}`;
+    opt.value = currentEpochs; opt.textContent = `epochs-${currentEpochs}`;
     sel.appendChild(opt);
     return;
   }
@@ -259,12 +386,8 @@ async function fetchRuns() {
     opt.textContent = r.name + (r.running ? ' (运行中)' : '');
     sel.appendChild(opt);
   });
-  if (prev && [...sel.options].some(o => Number(o.value) === Number(prev))) {
-    sel.value = prev;
-  } else {
-    currentEpochs = Number(data.runs[0].epochs);
-    sel.value = currentEpochs;
-  }
+  if (prev && [...sel.options].some(o => Number(o.value) === Number(prev))) sel.value = prev;
+  else { currentEpochs = Number(data.runs[0].epochs); sel.value = currentEpochs; }
 }
 
 document.getElementById('runSelect').addEventListener('change', (e) => {
@@ -273,8 +396,7 @@ document.getElementById('runSelect').addEventListener('change', (e) => {
 });
 
 function setMetricFilter(mode, score, el) {
-  metricMode = mode;
-  metricScore = score;
+  metricMode = mode; metricScore = score;
   document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
   el.classList.add('active');
   renderMetrics();
@@ -284,17 +406,11 @@ function drawChart(machine) {
   const svg = document.getElementById('lossSvg');
   const title = document.getElementById('chartTitle');
   const sub = document.getElementById('chartSubtitle');
-  if (!machine) {
-    svg.innerHTML = '<text x="300" y="160" text-anchor="middle" fill="#94a3b8" font-size="14">暂无训练数据</text>';
-    return;
-  }
+  if (!machine) { svg.innerHTML = '<text x="300" y="160" text-anchor="middle" fill="#94a3b8" font-size="14">暂无训练数据</text>'; return; }
   title.textContent = `${machine.mode}/${machine.machine} Loss 曲线`;
   const rows = machine.losses || [];
   sub.textContent = `已完成 ${rows.length} / ${machine.target_epochs} 轮`;
-  if (!rows.length) {
-    svg.innerHTML = '<text x="300" y="160" text-anchor="middle" fill="#94a3b8" font-size="14">等待首个 Epoch 完成...</text>';
-    return;
-  }
+  if (!rows.length) { svg.innerHTML = '<text x="300" y="160" text-anchor="middle" fill="#94a3b8" font-size="14">等待首个 Epoch 完成...</text>'; return; }
 
   const W = 600, H = 320, padL = 54, padR = 16, padT = 18, padB = 34;
   const cw = W - padL - padR, ch = H - padT - padB;
@@ -309,7 +425,6 @@ function drawChart(machine) {
   let minY = Math.min(...allVals), maxY = Math.max(...allVals);
   if (minY === maxY) { minY -= 0.1; maxY += 0.1; }
   const maxX = Math.max(2, rows.length);
-
   const xPos = (ep) => padL + ((ep - 1) / (maxX - 1 || 1)) * cw;
   const yPos = (v) => padT + ch - ((v - minY) / (maxY - minY)) * ch;
 
@@ -321,10 +436,8 @@ function drawChart(machine) {
     out += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" fill="#94a3b8" font-size="11">${val.toFixed(3)}</text>`;
   }
   [1, Math.ceil(rows.length / 2), rows.length].forEach(ep => {
-    const x = xPos(ep);
-    out += `<text x="${x}" y="${H - 10}" text-anchor="middle" fill="#94a3b8" font-size="11">E${ep}</text>`;
+    out += `<text x="${xPos(ep)}" y="${H - 10}" text-anchor="middle" fill="#94a3b8" font-size="11">E${ep}</text>`;
   });
-
   series.forEach(s => {
     const pts = rows.map(r => `${xPos(r.epoch).toFixed(1)},${yPos(r[s.key]).toFixed(1)}`).join(' ');
     out += `<polyline fill="none" stroke="${s.color}" stroke-width="2" points="${pts}"/>`;
@@ -339,22 +452,12 @@ function renderMetrics() {
     return;
   }
   const rows = latestData.metrics.filter(m => m.mode === metricMode && m.score === metricScore);
-  if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="8" style="color:#94a3b8;text-align:center">当前筛选暂无数据</td></tr>';
-    return;
-  }
-  tbody.innerHTML = rows.map(r => `
+  tbody.innerHTML = rows.length ? rows.map(r => `
     <tr>
-      <td><strong>${r.machine}</strong></td>
-      <td>${pct(r.AUC)}</td>
-      <td>${pct(r.AUCsource)}</td>
-      <td>${pct(r.AUCtarget)}</td>
-      <td>${pct(r.pAUC)}</td>
-      <td>${pct(r.precision)}</td>
-      <td>${pct(r.recall)}</td>
-      <td>${pct(r.F1)}</td>
-    </tr>
-  `).join('');
+      <td><strong>${r.machine}</strong></td><td>${pct(r.AUC)}</td><td>${pct(r.AUCsource)}</td>
+      <td>${pct(r.AUCtarget)}</td><td>${pct(r.pAUC)}</td><td>${pct(r.precision)}</td>
+      <td>${pct(r.recall)}</td><td>${pct(r.F1)}</td>
+    </tr>`).join('') : '<tr><td colspan="8" style="color:#94a3b8;text-align:center">暂无数据</td></tr>';
 }
 
 async function refresh() {
@@ -362,30 +465,13 @@ async function refresh() {
     const res = await fetch(`/api/status?epochs=${currentEpochs}`);
     const d = await res.json();
     latestData = d;
-
     const badge = document.getElementById('statusBadge');
-    if (d.is_running) {
-      badge.className = 'badge badge-running';
-      badge.textContent = '训练运行中';
-    } else if (d.completed_machines === d.total_machines && d.total_machines > 0) {
-      badge.className = 'badge badge-complete';
-      badge.textContent = '已完成';
-    } else {
-      badge.className = 'badge badge-idle';
-      badge.textContent = '空闲';
-    }
+    if (d.is_running) { badge.className = 'badge badge-running'; badge.textContent = '训练运行中'; }
+    else if (d.completed_machines === d.total_machines && d.total_machines > 0) { badge.className = 'badge badge-complete'; badge.textContent = '已完成'; }
+    else { badge.className = 'badge badge-idle'; badge.textContent = '空闲'; }
 
     document.getElementById('btnStart').disabled = d.any_runner_active || d.is_running;
     document.getElementById('btnStop').disabled = !d.any_runner_active;
-
-    const reportLink = document.getElementById('staticReportLink');
-    if (d.has_static_report) {
-      reportLink.href = `/runs/${d.run_name}/visualizations/index.html`;
-      reportLink.style.display = 'inline';
-    } else {
-      reportLink.style.display = 'none';
-    }
-
     document.getElementById('cardProgress').textContent = `${d.completed_machines} / ${d.total_machines}`;
     const bar = document.getElementById('overallBar');
     bar.style.width = `${(d.completed_machines / d.total_machines) * 100}%`;
@@ -406,46 +492,141 @@ async function refresh() {
       selectedKey = `${activeM.mode}/${activeM.machine}`;
     }
 
-    const tbody = document.getElementById('machineTable');
-    tbody.innerHTML = d.machines.map(m => {
+    document.getElementById('machineTable').innerHTML = d.machines.map(m => {
       const key = `${m.mode}/${m.machine}`;
-      const cls = key === selectedKey ? 'selected' : '';
+      const cls = 'clickable' + (key === selectedKey ? ' selected' : '');
       let bCls = 'badge-idle', bTxt = '等待';
       if (m.status === 'complete') { bCls = 'badge-complete'; bTxt = '完成'; }
       else if (m.status === 'training') { bCls = 'badge-running'; bTxt = '训练中'; }
       else if (m.status === 'scoring') { bCls = 'badge-scoring'; bTxt = '评估中'; }
-      else if (m.status === 'partial') { bCls = 'badge-idle'; bTxt = '部分'; }
-      return `
-        <tr class="${cls}" onclick="selectMachine('${key}')">
-          <td>${m.mode}</td>
-          <td><strong>${m.machine}</strong></td>
-          <td><span class="badge ${bCls}">${bTxt}</span></td>
-          <td>${m.epochs} / ${m.target_epochs}</td>
-          <td>${fmt(m.latest_loss?.loss)}</td>
-          <td>${fmt(m.latest_loss?.val_loss)}</td>
-        </tr>
-      `;
+      return `<tr class="${cls}" onclick="selectMachine('${key}')">
+        <td>${m.mode}</td><td><strong>${m.machine}</strong></td><td><span class="badge ${bCls}">${bTxt}</span></td>
+        <td>${m.epochs} / ${m.target_epochs}</td><td>${fmt(m.latest_loss?.loss)}</td><td>${fmt(m.latest_loss?.val_loss)}</td>
+      </tr>`;
     }).join('');
 
-    const selMachine = d.machines.find(m => `${m.mode}/${m.machine}` === selectedKey) || d.machines[0];
-    drawChart(selMachine);
+    drawChart(d.machines.find(m => `${m.mode}/${m.machine}` === selectedKey) || d.machines[0]);
     renderMetrics();
-
     const logBox = document.getElementById('logBox');
     logBox.textContent = d.log_tail || '暂无日志输出';
     logBox.scrollTop = logBox.scrollHeight;
-  } catch (err) {
-    console.error(err);
-  }
+  } catch (err) { console.error(err); }
 }
 
-function selectMachine(key) {
-  selectedKey = key;
-  if (latestData) {
-    const m = latestData.machines.find(x => `${x.mode}/${x.machine}` === key);
-    drawChart(m);
-    refresh();
-  }
+function selectMachine(key) { selectedKey = key; refresh(); }
+
+async function loadDatasets() {
+  const res = await fetch('/api/datasets');
+  datasetData = await res.json();
+  const ds = datasetData.datasets || {};
+  const cards = [];
+  const rows = [];
+  Object.entries(ds).forEach(([k, info]) => {
+    cards.push(`
+      <div class="card">
+        <div class="card-label">${k}</div>
+        <div class="card-val">${(info.total_wavs || 0).toLocaleString()} WAVs</div>
+        <div class="card-sub">${info.available ? `${info.machine_count} 类机器 · ${info.total_duration_hours} 小时` : '未下载/无音频'}</div>
+      </div>
+    `);
+    if (info.available && info.machines) {
+      Object.entries(info.machines).forEach(([m, minfo]) => {
+        rows.push(`<tr>
+          <td><strong>${k}</strong></td><td>${m}</td><td>${minfo.total}</td><td>${minfo.train}</td><td>${minfo.test}</td>
+          <td>${minfo.normal}</td><td>${minfo.anomaly}</td><td>${minfo.source} / ${minfo.target}</td>
+          <td>${minfo.total_duration_hours}</td><td>${(minfo.sample_rates || []).join(',')} Hz</td>
+        </tr>`);
+      });
+    }
+  });
+  document.getElementById('datasetCards').innerHTML = cards.join('');
+  document.getElementById('datasetTable').innerHTML = rows.join('');
+
+  const ov = (datasetData.figures && datasetData.figures.overview) || [];
+  document.getElementById('datasetOverviewFigs').innerHTML = ov.map(f => makeFigCard(`/datasets-artifacts/figures/${f}`, f)).join('');
+
+  const ac = (datasetData.figures && datasetData.figures.acoustics) || [];
+  const sel = document.getElementById('acousticSelect');
+  sel.innerHTML = ac.map((a, i) => `<option value="${i}">${a.dataset} / ${a.machine}</option>`).join('');
+  renderSelectedAcoustic();
+}
+
+function renderSelectedAcoustic() {
+  const ac = (datasetData && datasetData.figures && datasetData.figures.acoustics) || [];
+  const idx = Number(document.getElementById('acousticSelect').value) || 0;
+  const item = ac[idx];
+  document.getElementById('acousticFigContainer').innerHTML = item
+    ? makeFigCard(`/datasets-artifacts/figures/${item.figure}`, `${item.dataset} | ${item.machine} Normal vs Anomalous`)
+    : '<div class="subtitle">暂无声学对比图</div>';
+}
+
+async function loadFigures() {
+  const res = await fetch('/api/figures');
+  figuresData = await res.json();
+  const sel = document.getElementById('figureRunSelect');
+  sel.innerHTML = (figuresData.groups || []).map((g, i) => `<option value="${i}">${g.label}</option>`).join('');
+  renderRunFigures();
+}
+
+function renderRunFigures() {
+  const groups = (figuresData && figuresData.groups) || [];
+  const idx = Number(document.getElementById('figureRunSelect').value) || 0;
+  const g = groups[idx];
+  document.getElementById('runFiguresGrid').innerHTML = g
+    ? g.figures.map(f => makeFigCard(`${g.base_url}/${f}`, `${g.label} · ${f}`)).join('')
+    : '<div class="subtitle">暂无图表</div>';
+}
+
+async function loadExperiments() {
+  const res = await fetch('/api/experiments');
+  const data = await res.json();
+  const exps = data.experiments || [];
+  const baseScore = exps.length ? (exps[0].overall_official_score || 0) : 0;
+
+  document.getElementById('expTable').innerHTML = exps.map(e => {
+    const devS = e.dev?.official_score || 0;
+    const evalS = e.eval?.official_score || 0;
+    const meanS = e.overall_official_score || 0;
+    const delta = (meanS - baseScore) * 100;
+    const dHtml = e.id === exps[0].id ? '-' : `<span class="${delta >= 0 ? 'delta-pos' : 'delta-neg'}">${delta >= 0 ? '+' : ''}${delta.toFixed(2)}%</span>`;
+    return `<tr>
+      <td><code>${e.id}</code></td>
+      <td><strong>${e.model_name}</strong></td>
+      <td>${e.model_family}</td>
+      <td>${e.dataset}</td>
+      <td>${e.epochs}</td>
+      <td>${pct(devS)}</td>
+      <td>${pct(evalS)}</td>
+      <td><strong>${pct(meanS)}</strong></td>
+      <td>${dHtml}</td>
+      <td>
+        <input type="text" value="${(e.notes || '').replace(/"/g, '&quot;')}" style="width:220px"
+          onchange="saveExpNote('${e.id}', this.value)" />
+      </td>
+      <td>${e.timestamp || ''}</td>
+    </tr>`;
+  }).join('');
+
+  const figs = data.figures || [];
+  document.getElementById('expFiguresGrid').innerHTML = figs.map(f => makeFigCard(`/experiments-artifacts/figures/${f}`, f)).join('');
+}
+
+async function saveExpNote(expId, notes) {
+  await fetch('/api/experiments/note', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ exp_id: expId, notes })
+  });
+}
+
+async function runSota() {
+  const model = document.getElementById('sotaModelSelect').value;
+  const epochs = Number(document.getElementById('sotaEpochs').value) || 15;
+  const res = await fetch('/api/sota/run', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model, epochs })
+  });
+  if (!res.ok) { const err = await res.json(); alert(err.detail || '启动失败'); return; }
+  alert(`已启动 ${model} (${epochs} epochs)，可在「实时训练监控」查看日志，完成后自动写入实验历史。`);
 }
 
 async function startTrain() {
@@ -453,15 +634,10 @@ async function startTrain() {
   const jobs = Number(document.getElementById('inputJobs').value) || 4;
   const force = document.getElementById('inputForce').checked;
   const res = await fetch('/api/train/start', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ epochs, jobs, force }),
   });
-  if (!res.ok) {
-    const err = await res.json();
-    alert(err.detail || '启动失败');
-    return;
-  }
+  if (!res.ok) { const err = await res.json(); alert(err.detail || '启动失败'); return; }
   currentEpochs = epochs;
   await fetchRuns();
   document.getElementById('runSelect').value = currentEpochs;
@@ -470,20 +646,14 @@ async function startTrain() {
 
 async function stopTrain() {
   const res = await fetch('/api/train/stop', { method: 'POST' });
-  if (!res.ok) {
-    const err = await res.json();
-    alert(err.detail || '停止失败');
-  }
+  if (!res.ok) { const err = await res.json(); alert(err.detail || '停止失败'); }
   await refresh();
 }
 
 (async function init() {
   await fetchRuns();
   await refresh();
-  setInterval(async () => {
-    await fetchRuns();
-    await refresh();
-  }, 3000);
+  setInterval(async () => { await fetchRuns(); await refresh(); }, 4000);
 })();
 </script>
 </body>

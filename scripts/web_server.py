@@ -9,6 +9,7 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -145,6 +146,36 @@ def lab_overview():
 @app.get("/api/lab/dev-iterations")
 def dev_iterations():
     return lab_iterations.snapshot(RESEARCH_RUNS / "dcase2026/dev", DEV_PARADIGMS)
+
+
+@app.get("/api/lab/dev-spectra")
+def dev_spectra(machine: Literal["ToyCar", "ToyCarEmu", "bearingEmu", "fan", "gearboxEmu", "sliderEmu", "valveEmu"]="bearingEmu",
+               domain: Literal["source","target"]="source", channel: Literal["0","1"]="0",
+               focus: Literal["miss","false_alarm"]="miss", run: str="", asset: Literal["case","comparison","forecast"]="case"):
+    root = RESEARCH_RUNS / "dcase2026/dev"
+    predictors = sorted(root.glob("*_P1-StereoSpectrum-transition_ar-Future_s42"), reverse=True)
+    predictor = next((p for p in predictors if (p/"checkpoints").is_dir() and (p/"summary.json").is_file()), None)
+    if predictor is None:
+        raise HTTPException(404, "尚无带权重的 P1 诊断运行")
+    if run and (Path(run).name != run or run in {".",".."}):
+        raise HTTPException(404)
+    chosen = root / run if run else predictor
+    if not (chosen/"summary.json").is_file() or not (chosen/"predictions.csv").is_file():
+        raise HTTPException(404, "该运行尚无 Dev 逐录音结果")
+    base = DEV_PARADIGMS / "spectra" / predictor.name / chosen.name / machine
+    base.mkdir(parents=True, exist_ok=True)
+    dest = base / f"{domain}-ch{channel}-{focus}"
+    with (base / (dest.name+".lock")).open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not dest.exists():
+            python = os.getenv("ACOUSTIC_DIAGNOSTIC_PYTHON", str(RESEARCH_RUNS.parent/"nassl-env/bin/python"))
+            with tempfile.TemporaryDirectory(dir=base) as tmp:
+                output = Path(tmp)/"case"
+                subprocess.run([python, str(SCRIPTS_DIR/"render_dev_spectra.py"), str(chosen),str(predictor),str(output),
+                                machine,domain,focus,channel], check=True, cwd=PROJECT,
+                               env={**os.environ,"OPENBLAS_NUM_THREADS":"1","OMP_NUM_THREADS":"2"})
+                output.rename(dest)
+    return FileResponse(dest/("case.json" if asset=="case" else asset+".png"))
 
 
 @app.get("/api/lab/run")

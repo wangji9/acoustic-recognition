@@ -69,15 +69,20 @@ def diffusion_error(target, forecast, variance, log_prior, seed):
     return total / 12
 
 
+def conditional(x, s, lag):
+    h, y = transitions((x - s["mean"]) @ s["projection"], lag)
+    past = h.unsqueeze(-2) - s["center"]
+    log_mass = log_gaussian(past, s["variance"]) + s["prior"].log()
+    forecast = torch.einsum("ntkd,kdf->ntkf", past, s["slope"]) + s["offset"]
+    return h, y, log_mass, forecast
+
+
 @torch.inference_mode()
 def predict(features, state, config, device):
     s = {k: v.to(device) for k, v in state.items()}
     scores = []
     for x in sequence(features, device).split(32):
-        h, y = transitions((x - s["mean"]) @ s["projection"], config["lag"])
-        past = h.unsqueeze(-2) - s["center"]
-        log_mass = log_gaussian(past, s["variance"]) + s["prior"].log()
-        forecast = torch.einsum("ntkd,kdf->ntkf", past, s["slope"]) + s["offset"]
+        h, y, log_mass, forecast = conditional(x, s, config["lag"])
         weights = log_mass.log_softmax(-1)
         if config["model"] == "transition_diffusion":
             score = diffusion_error(y, forecast, s["innovation"], weights, config["seed"])

@@ -70,5 +70,5 @@ def snapshot(root, report):
         cases, distributions = failures(trials[seeds[0]])
         rows.append(dict(method=name, family=name.split("-")[0], previous=name in PREVIOUS, seeds=seeds,
                          total={k: mean(entry[1][k] for entry in entries) for k in METRICS}, cells=cells,
-                         examples=cases, distributions=distributions, example_seed=seeds[0]))
+                         examples=cases, distributions=distributions, example_seed=seeds[0], run=trials[seeds[0]].name))
     return dict(rows=rows, notes=read_json(report / "iteration-notes.json", []))

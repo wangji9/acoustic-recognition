@@ -9,4 +9,10 @@
 .iter-layout aside p{margin:.5rem 0 1rem;overflow-wrap:anywhere}
 #iterGrid{max-height:32rem;margin-top:.65rem}
 #iterNotes{max-height:15rem;overflow:auto}
+#specFigures,#specCases{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:1rem}
+#specFigures figure,#specCases article{margin:0;padding:.7rem;border:1px solid #d8e1e7;border-radius:.35rem}
+#specFigures img{width:100%;height:auto;display:block}
+#specFigures figcaption,#specStatus{color:#41566b;padding:.55rem 0;overflow-wrap:anywhere}
+#specCases p{margin:.4rem 0;overflow-wrap:anywhere}
+#spectra .filters select{max-width:min(32rem,80vw)}
 @media(max-width:850px){.iter-layout{grid-template-columns:minmax(0,1fr)}.iter-layout aside{border:0;padding:0}}

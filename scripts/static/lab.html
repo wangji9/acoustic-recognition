@@ -81,6 +81,18 @@
         <aside><h3>所选机型</h3><div id="iterDetail" aria-live="polite"></div><h3>迭代记录</h3><div id="iterNotes"></div></aside>
       </div>
     </section>
+    <section id="spectra" class="panel paper">
+      <div class="panel-head"><h2>录音与预测频谱诊断</h2></div>
+      <div class="filters">
+        <label>个案来源<select id="specRun"><option value="">P1 · 预测模型自身</option></select></label>
+        <label>机型<select id="specMachine"><option>bearingEmu</option><option>fan</option><option>gearboxEmu</option><option>sliderEmu</option><option>ToyCar</option><option>ToyCarEmu</option><option>valveEmu</option></select></label>
+        <label>域<select id="specDomain"><option value="source">源域</option><option value="target">目标域</option></select></label>
+        <label>通道<select id="specChannel"><option value="0">通道 0</option><option value="1">通道 1</option></select></label>
+        <label>选例<select id="specFocus"><option value="miss">最低分异常</option><option value="false_alarm">最高分正常</option></select></label>
+        <button id="specLoad" type="button">查看诊断</button>
+      </div>
+      <div id="specStatus" role="status"></div><div id="specCases"></div><div id="specFigures"></div>
+    </section>
     <section id="paper" class="panel paper">
       <div class="panel-head"><div><h2>论文对比表</h2><p class="muted">跨种子均值 ± 样本标准差，单位为 %</p></div>
         <div class="actions"><a id="csvExport" class="button" href="#">CSV</a><a id="texExport" class="button primary" href="#">LaTeX</a></div>

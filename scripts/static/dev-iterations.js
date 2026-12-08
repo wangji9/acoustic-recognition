@@ -54,6 +54,9 @@
     const complete = data.rows.filter(r => !r.previous && r.seeds.length === 3);
     get("iterationBest").textContent = complete.length ? "本轮最高 Ω " + Math.max(...complete.map(r=>r.total.omega)).toFixed(2) + "% / 目标 75%" : "等待三个种子";
     const row = data.rows.find(r=>r.method===selected?.method) || data.rows[data.rows.length-1];
+    const runSelect=get("specRun"), current=runSelect.value;
+    runSelect.replaceChildren(new Option("P1 · 预测模型自身",""),...data.rows.filter(r=>r.run).map(r=>new Option(r.method+" · s"+r.example_seed,r.run)));
+    if ([...runSelect.options].some(o=>o.value===current)) runSelect.value=current;
     const machine = selected?.machine || machines.reduce((a,b)=>row.cells[a].pauc<row.cells[b].pauc?a:b);
     const detail = get("iterDetail");
     detail.replaceChildren(node("strong", machine + " · " + row.method));
@@ -65,6 +68,9 @@
       detail.append(node("p", (x.label ? "漏检" : "误报") + " · seed " + row.example_seed + " · " + x.file +
         " · 分数 " + x.score.toPrecision(4) + " / 正常验证 P95 " + x.threshold.toPrecision(4)));
     }
+    const inspect=node("button","查看该方法的录音诊断");
+    inspect.onclick=()=>{get("specRun").value=row.run;get("specMachine").value=machine;location.hash="spectra";loadSpectra();};
+    detail.append(inspect);
     get("iterNotes").replaceChildren(...data.notes.slice().reverse().map(n=>node("p", n.round + " · " + n.finding + " " + n.next)));
   }
   async function refresh() {
@@ -74,5 +80,40 @@
     } catch {get("iterationBest").textContent="连接中，正在重试";} finally {setTimeout(refresh,12000);}
   }
   get("iterMetric").onchange=draw;
+  let requestId=0;
+  async function loadSpectra() {
+    const id=++requestId;
+    const query=new URLSearchParams({run:get("specRun").value,machine:get("specMachine").value,domain:get("specDomain").value,
+      channel:get("specChannel").value,focus:get("specFocus").value});
+    const url="/api/lab/dev-spectra?"+query;
+    get("specStatus").textContent="正在读取录音并生成频谱…";
+    get("specCases").replaceChildren();get("specFigures").replaceChildren();
+    try {
+      const response=await fetch(url);
+      if (!response.ok) throw Error("HTTP "+response.status);
+      const info=await response.json();
+      if(id!==requestId)return;
+      get("specStatus").textContent="个案运行 "+info.run+" ｜ 频谱预测器 "+info.predictor;
+      for (const r of info.pair) {
+        const score=Number(r.score), label=Number(r.label), d=r.diagnosis, threshold=info.threshold;
+        const outcome=threshold===null?"缺少验证阈值":score>threshold?(label?"检出":"误报"):(label?"漏检":"正确接受");
+        const card=node("article","");
+        card.append(node("strong",(label?"异常":"正常")+" · "+outcome),node("p",r.file),
+          node("p","个案方法得分 "+score.toFixed(4)+(threshold===null?"":" ｜ 正常验证 P95 "+threshold.toFixed(4))),
+          node("p","P1 最大相对偏差 "+d.t0.toFixed(2)+"–"+d.t1.toFixed(2)+" s，"+d.hz0.toFixed(0)+"–"+d.hz1.toFixed(0)+" Hz，为该频带正常验证窗 P95 的 "+d.p95_ratio.toFixed(2)+" 倍"),
+          node("p","平均绝对误差 "+d.residual_db.toFixed(2)+" dB ｜ PCA 投影误差 "+d.projection_mae_db.toFixed(2)+" dB ｜ 投影内预测误差 "+d.dynamics_mae_db.toFixed(2)+" dB"));
+        get("specCases").append(card);
+      }
+      for(const [asset,title,caption] of [
+        ["comparison","实测声学对照","同域完整录音，共用波形纵轴和频谱色标。"],
+        ["forecast","P1 逐窗预测","灰色为前两窗历史。黑框为相对验证集偏差最大的区域。底部为双通道原始模型逐窗负对数似然，录音分数取其均值。"]]){
+        const figure=node("figure",""), link=node("a",""), img=node("img","");
+        img.alt=title;link.href=url+"&asset="+asset;link.target="_blank";link.rel="noopener";img.src=link.href;
+        link.append(img);figure.append(node("h3",title),link,node("figcaption",caption));get("specFigures").append(figure);
+      }
+    } catch(e){if(id===requestId)get("specStatus").textContent="频谱读取失败 · "+e.message;}
+  }
+  get("specLoad").onclick=loadSpectra;
+  new IntersectionObserver((entries,observer)=>{if(entries.some(e=>e.isIntersecting)){observer.disconnect();if(!requestId)loadSpectra();}}).observe(get("spectra"));
   refresh();
 })();

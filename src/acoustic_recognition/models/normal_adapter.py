@@ -29,6 +29,12 @@ class NormalAdapter(nn.Module):
         return F.normalize(value + update, dim=-1)
 
 
+def support_logits(model, queries, references):
+    queries = F.normalize(model(queries).mean(1), dim=-1)
+    references = F.normalize(model(references).mean(1), dim=-1)
+    return queries @ references.T / 0.12
+
+
 def objective(model, clips, target, config, generator):
     strength = config["augmentation_strength"]
     if model.gated:
@@ -63,6 +69,7 @@ def fit(features, train, validation, domains, config, device, on_epoch, on_valid
     model = NormalAdapter(data.shape[-1], config).to(device)
     parameters = list(model.parameters())
     head = None
+    groups = []
     if conditions is not None:
         labels = np.asarray(conditions)
         classes, indices = np.unique(labels[train], return_inverse=True)
@@ -74,8 +81,13 @@ def fit(features, train, validation, domains, config, device, on_epoch, on_valid
         if len(classes) > 1:
             train_labels = torch.as_tensor(indices, device=device)
             val_labels = torch.as_tensor(held, device=device)
-            head = nn.Linear(data.shape[-1], len(classes)).to(device)
-            parameters.extend(head.parameters())
+            if config.get("condition_objective") == "support":
+                groups = [np.flatnonzero(indices == category) for category in range(len(classes))]
+                support_rng = np.random.default_rng(config["seed"])
+                fixed = torch.tensor([support_rng.choice(g) for g in groups], device=device)
+            else:
+                head = nn.Linear(data.shape[-1], len(classes)).to(device)
+                parameters.extend(head.parameters())
     optimizer = torch.optim.AdamW(parameters, lr=config["learning_rate"])
     scheduler = (torch.optim.lr_scheduler.CosineAnnealingLR(
         optimizer, T_max=config["epochs"], eta_min=config["learning_rate"] * 0.02)
@@ -90,12 +102,20 @@ def fit(features, train, validation, domains, config, device, on_epoch, on_valid
         on_train(epoch)
         model.train()
         total = torch.zeros((), device=device)
+        if groups:
+            support = torch.tensor([support_rng.choice(g) for g in groups], device=device)
         for indices in torch.randperm(len(train), device=device).split(config["batch_size"]):
             optimizer.zero_grad(set_to_none=True)
             loss = objective(model, train_data[indices], train_target[indices], config, None)
             if head is not None:
                 logits = head(model(train_data[indices]).mean(1)) * 12
                 loss = loss + config["attribute_weight"] * F.cross_entropy(logits, train_labels[indices])
+            if groups:
+                labels = train_labels[indices]
+                labels = labels.masked_fill(indices == support[labels], -1)
+                logits = support_logits(model, train_data[indices], train_data[support])
+                auxiliary = F.cross_entropy(logits, labels, ignore_index=-1, reduction="sum")
+                loss = loss + config["attribute_weight"] * auxiliary / (labels >= 0).sum().clamp_min(1)
             loss.backward()
             optimizer.step()
             total += loss.detach() * len(indices)
@@ -106,6 +126,9 @@ def fit(features, train, validation, domains, config, device, on_epoch, on_valid
             value = objective(model, heldout, val_target, config, generator).item()
             if head is not None:
                 logits = head(model(heldout).mean(1)) * 12
+            if groups:
+                logits = support_logits(model, heldout, train_data[fixed])
+            if groups or head is not None:
                 loss_sum = F.cross_entropy(logits, val_labels, ignore_index=-1, reduction="sum")
                 value += config["attribute_weight"] * (loss_sum / (val_labels >= 0).sum().clamp_min(1)).item()
         row = {"epoch": epoch, "train_loss": total.item() / len(train), "validation_loss": value,

@@ -38,7 +38,7 @@ def export(report):
     methods = [BASELINE, "D5-final-cosine-15"]
     for filename in ("frozen-eval.json", "conditions-frozen-eval.json"):
         methods.extend(json.loads((report / filename).read_text())["methods"])
-    for stage in ("encoder", "transfer"):
+    for stage in ("encoder", "transfer", "support"):
         plan = report / (stage + "-frozen-eval.json")
         if plan.is_file():
             methods.extend(json.loads(plan.read_text())["methods"])
@@ -76,6 +76,12 @@ def export(report):
     rng = np.random.default_rng(2026)
     pairs = [paired_change(machines, method, split, rng, BASELINE) for split in ("dev", "eval")
              for method in methods if method != BASELINE]
+    for label in ("Attributes", "OneShotConditions"):
+        observed = f"NA-BEATs-DomainContrastive-{label}-observed"
+        if observed in methods:
+            for split in ("dev", "eval"):
+                for control in ("D5-final-cosine-15", observed.replace("observed", "shuffled")):
+                    pairs.append(paired_change(machines, observed, split, rng, control))
     for name, values in (("comparison", summary), ("metrics-per-machine-and-seed", machines),
                          ("paired-deltas", pairs), ("training-stopping", convergence),
                          ("domain-errors", domain_errors), ("bad-cases", cases)):

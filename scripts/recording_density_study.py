@@ -34,10 +34,11 @@ def configurations(report, stage):
     if stage == "encoder":
         trials = {"BEATs-NearMid-KernelDensity16": dict(feature="beats_layers", channels="beats_mid"),
                   "BEATs-StereoMean-KernelDensity16": dict(feature="beats_layers", channels="beats_add")}
-    if stage == "transfer":
+    if stage in ("transfer", "support"):
         shared = tomllib.loads(Path("configs/experiments/dcase2026-D5-final-cosine-15.toml").read_text())
-        trials = {f"NA-BEATs-DomainContrastive-Attributes-{mode}": dict(condition_labels=mode, attribute_weight=0.2,
-                  note="Train-only operating-condition auxiliary head on the D5 adapter.")
+        label = "Attributes" if stage == "transfer" else "OneShotConditions"
+        trials = {f"NA-BEATs-DomainContrastive-{label}-{mode}": dict(condition_labels=mode, attribute_weight=0.2,
+                  condition_objective=stage, note="Train-only operating-condition supervision on the D5 adapter.")
                   for mode in ("observed", "shuffled")}
     directory = report / "configs"
     directory.mkdir(parents=True, exist_ok=True)
@@ -55,7 +56,7 @@ if __name__ == "__main__":
     parser.add_argument("report", type=Path)
     parser.add_argument("--workers", type=int, default=3)
     stages = parser.add_mutually_exclusive_group()
-    for stage in ("refine", "conditions", "transfer", "encoder"):
+    for stage in ("refine", "conditions", "transfer", "encoder", "support"):
         stages.add_argument("--" + stage, dest="stage", action="store_const", const=stage)
     args = parser.parse_args()
     root = Path(os.environ["ACOUSTIC_RUN_ROOT"]) / "dcase2026"
@@ -65,7 +66,7 @@ if __name__ == "__main__":
         selected = select(completed(root / "dev"), tuple(paths))
         filename = "frozen-eval.json" if args.stage == "refine" else args.stage + "-frozen-eval.json"
         paired = []
-        if args.stage == "transfer":
+        if args.stage in ("transfer", "support"):
             paired = [dict(name=name + "-FrequencyKNN", members=[name, "E6-rdp4-k3-s75"], weights=[2, 1],
                            normalization="iqr") for name in paths]
             fusions(root / "dev", paired)

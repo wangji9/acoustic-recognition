@@ -443,7 +443,7 @@ async function refreshRun() {
     const phase = phases[event.phase]?.[1] || event.phase;
     body.append(make("span", [machine, phase].filter(Boolean).join(" · "), "event-title"));
     let description = "";
-    if (event.phase === "epoch") {
+    if (event.phase === "epoch" && Number.isFinite(event.train_loss) && Number.isFinite(event.validation_loss)) {
       description = "第 " + event.epoch + (event.total ? " / " + event.total : "") + " 轮 · 训练 "
         + event.train_loss.toPrecision(4) + " · 验证 " + event.validation_loss.toPrecision(4);
     } else if (event.phase === "evaluate") {

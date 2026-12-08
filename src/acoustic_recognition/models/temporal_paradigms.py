@@ -13,6 +13,7 @@ class TokenTransformer(nn.Module):
         width = config["adapter_width"]
         self.diffusion = config["model"] == "token_diffusion"
         self.paired = config["channels"] == "paired"
+        self.local_noise = config.get("local_noise", False)
         self.input = nn.Linear(dimensions * (2 if self.paired else 1), width)
         self.positions = nn.Parameter(torch.randn(tokens, width) * 0.02)
         layer = nn.TransformerEncoderLayer(width, 4, width * 2, dropout=0.05, activation="gelu",
@@ -24,6 +25,8 @@ class TokenTransformer(nn.Module):
         if self.diffusion:
             self.steps = nn.Embedding(20, width)
             self.register_buffer("alpha_bar", (1 - torch.linspace(0.001, 0.25, 20)).cumprod(0))
+        if self.local_noise:
+            self.corruption = nn.Parameter(torch.zeros(width))
 
     def predict_next(self, clips):
         near = clips[:, 0] if self.paired else clips
@@ -39,10 +42,14 @@ class TokenTransformer(nn.Module):
         predicted = input_tokens + self.output(self.backbone(hidden, mask=causal))
         return (predicted - near[:, 1:]).square().mean(dim=-1)
 
-    def predict_noise(self, clips, noise, steps):
+    def predict_noise(self, clips, noise, steps, mask=None):
         alpha = self.alpha_bar[steps].view(-1, 1, 1)
         corrupted = alpha.sqrt() * clips + (1 - alpha).sqrt() * noise
+        if mask is not None:
+            corrupted = torch.where(mask.unsqueeze(-1), corrupted, clips)
         hidden = self.input(corrupted) + self.positions + self.steps(steps)[:, None]
+        if mask is not None:
+            hidden = hidden + mask.unsqueeze(-1) * self.corruption
         predicted = self.output(self.backbone(hidden))
         return (predicted - noise).square().mean(dim=-1)
 
@@ -50,7 +57,13 @@ class TokenTransformer(nn.Module):
         if not self.diffusion:
             return self.predict_next(clips)
         steps = torch.randint(len(self.alpha_bar), (len(clips),), device=clips.device)
-        return self.predict_noise(clips, torch.randn_like(clips), steps)
+        noise = torch.randn_like(clips)
+        if not self.local_noise:
+            return self.predict_noise(clips, noise, steps)
+        length = clips.shape[1]
+        start = torch.randint(length, (len(clips), 1), device=clips.device)
+        mask = (torch.arange(length, device=clips.device) - start).remainder(length) < 2
+        return self.predict_noise(clips, noise, steps, mask)[mask]
 
     @torch.no_grad()
     def stable_errors(self, clips, seed):
@@ -58,14 +71,27 @@ class TokenTransformer(nn.Module):
             return torch.cat([self.predict_next(batch) for batch in clips.split(128)])
         rand = torch.Generator(device=clips.device).manual_seed(seed)
         shared_noise = torch.randn((1, *clips.shape[1:]), generator=rand, device=clips.device)
+        positions = torch.arange(clips.shape[1], device=clips.device)
+        blocks = (positions[None] // 2) == torch.arange((clips.shape[1] + 1) // 2, device=clips.device)[:, None]
         estimates = []
-        for batch in clips.split(96):
+        for batch in clips.split(64):
+            if self.local_noise:
+                source = batch.repeat(len(blocks), 1, 1)
+                mask = blocks.repeat_interleave(len(batch), dim=0)
+            else:
+                source = batch
+                mask = None
             noise = shared_noise.expand_as(batch)
+            if self.local_noise:
+                noise = noise.repeat(len(blocks), 1, 1)
             values = []
             for index in (3, 9, 15):
-                steps = torch.full((len(batch),), index, device=batch.device)
-                values.extend((self.predict_noise(batch, noise, steps), self.predict_noise(batch, -noise, steps)))
-            estimates.append(torch.stack(values).mean(dim=0))
+                steps = torch.full((len(source),), index, device=batch.device)
+                values.extend((self.predict_noise(source, noise, steps, mask), self.predict_noise(source, -noise, steps, mask)))
+            estimate = torch.stack(values).mean(dim=0)
+            if mask is not None:
+                estimate = torch.where(mask, estimate, 0).reshape(len(blocks), len(batch), -1).sum(dim=0)
+            estimates.append(estimate)
         return torch.cat(estimates)
 
 

@@ -1,0 +1,16 @@
+dataset = "dcase2026"
+experiment = "CLAP-TimePatch-MaskedLatentDDPM"
+model = "token_diffusion"
+feature = "clap_time"
+channels = "near"
+epochs = 120
+early_stop_patience = 20
+early_stop_min_epochs = 30
+early_stop_relative_delta = 0.002
+batch_size = 96
+adapter_width = 96
+learning_rate = 0.001
+aggregation = "top_quarter"
+local_noise = true
+feature_batch_size = 16
+note = "Corrupt a short CLAP token block and estimate diffusion noise with intact neighboring tokens."

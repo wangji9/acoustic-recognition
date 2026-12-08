@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "EAT-Windows-Prototype"
+model = "prototype"
+feature = "eat_segments"
+channels = "near"
+feature_batch_size = 6
+note = "Independent EAT windows with the same prototype scorer."

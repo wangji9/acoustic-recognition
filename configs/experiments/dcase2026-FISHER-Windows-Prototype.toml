@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "FISHER-Windows-Prototype"
+model = "prototype"
+feature = "fisher_segments"
+channels = "near"
+feature_batch_size = 8
+note = "Independent FISHER windows and normal prototypes."

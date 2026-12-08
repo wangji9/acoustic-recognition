@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "CLAP-TimePatch-Prototype"
+model = "prototype"
+feature = "clap_time"
+channels = "near"
+feature_batch_size = 16
+note = "CLAP audio-tower time maps and normal per-position prototypes."

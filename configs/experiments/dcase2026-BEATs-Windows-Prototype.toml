@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "BEATs-Windows-Prototype"
+model = "prototype"
+feature = "beats_segments"
+channels = "near"
+feature_batch_size = 6
+note = "Independent near-channel BEATs windows with normal per-position prototypes."

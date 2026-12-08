@@ -83,6 +83,9 @@ def extract(paths, feature, device, batch_size, progress=lambda *_: None):
                 if feature in acoustic_views.FEATURES:
                     batches.append(acoustic_views.representation(wave, feature).cpu())
                     continue
+                if feature in public_encoders.TOKEN_FEATURES:
+                    batches.append(public_encoders.clip_tokens(wave, feature, device).cpu())
+                    continue
                 if feature == "beats_layers":
                     views = public_encoders.beats_layers(wave.flatten(0, 1), device)
                     batches.append(views.unflatten(0, (clips_count, channels)).cpu())

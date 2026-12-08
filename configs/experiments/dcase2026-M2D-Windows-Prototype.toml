@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "M2D-Windows-Prototype"
+model = "prototype"
+feature = "m2d_segments"
+channels = "near"
+feature_batch_size = 8
+note = "Independent M2D windows with the same prototype scorer."

@@ -14,6 +14,7 @@ import torchaudio
 FEATURES = {"beats", "eat", "ced", "fisher", "encodec", "clap", "panns", "openbeats", "muq",
             "qwen-omni-audio", "m2d", "audiomae-plusplus", "audioldm", "audioldm2", "tangoflux",
             "wav2vec2", "unispeech"}
+TOKEN_FEATURES = {"beats_segments", "eat_segments", "m2d_segments", "fisher_segments", "clap_time"}
 
 
 @lru_cache(maxsize=1)
@@ -180,3 +181,26 @@ def beats_layers(wave, device):
     finally:
         hook.remove()
     return torch.stack((last.mean(dim=1), last.std(dim=1, correction=0), middle[0]), dim=1)
+
+
+def clip_tokens(wave, feature, device):
+    if feature == "clap_time":
+        model, processor = encoder("clap", device)
+        start = max(0, (wave.shape[-1] - 160000) // 2)
+        crop = wave[:, 0, start:start + 160000]
+        signal = resampler(48000, device)(crop).cpu().numpy()
+        inputs = processor(list(signal), sampling_rate=48000, padding="pad", truncation="rand_trunc",
+                           return_tensors="pt").to(device)
+        maps = model(**inputs).last_hidden_state
+        valid = max(1, round(maps.shape[-1] * crop.shape[-1] / 160000))
+        frames = maps[..., :valid].mean(dim=2)
+        return F.adaptive_avg_pool1d(frames, 8).transpose(1, 2).float().unsqueeze(1)
+
+    name = feature.removesuffix("_segments")
+    model, processor = encoder(name, device)
+    channels = wave if name == "beats" else wave[:, :1]
+    segments = F.pad(channels, (0, -channels.shape[-1] % 8)).unflatten(-1, (8, -1))
+    flat = segments.flatten(0, 2)
+    with torch.autocast(device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"):
+        result = pooled(model, processor, flat, name, device)
+    return result.float().unflatten(0, segments.shape[:3])

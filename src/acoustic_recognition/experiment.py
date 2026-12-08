@@ -19,7 +19,6 @@ from .features import extract, select_channels
 from .progress import Progress, write_json
 from .training import fit_model
 from .validation import holdout
-from .models.reference_bank import MODELS as NORMAL_BANK_MODELS
 
 
 DEFAULTS = {
@@ -29,7 +28,7 @@ DEFAULTS = {
     "batch_size": 64, "feature_batch_size": 48, "note": "",
     "reference": "none", "reference_weight": 0.25,
     "prototypes": 16, "components": 16, "prior_strength": 4,
-    "density_strength": 0.5, "aggregation": "mean",
+    "density_strength": 0.5, "aggregation": "mean", "adapter_width": 96,
 }
 
 
@@ -91,12 +90,11 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
                                             total=config["epochs"], unit="epoch"),
                 domains=domains,
             )
-            if config["model"] == "knn" or config["model"] in NORMAL_BANK_MODELS:
-                progress.emit("validate", **scope, current=0, total=len(val), unit="clip")
-                normal_scores = score_clips(features[val], state, config, device)
-                progress.emit("validation_scores", **scope, current=len(val), total=len(val), unit="clip",
-                              normal_score_mean=float(normal_scores.mean()),
-                              normal_score_p95=float(np.quantile(normal_scores, 0.95)))
+            progress.emit("validate", **scope, current=0, total=len(val), unit="clip")
+            normal_scores = score_clips(features[val], state, config, device)
+            progress.emit("validation_scores", **scope, current=len(val), total=len(val), unit="clip",
+                          normal_score_mean=float(normal_scores.mean()),
+                          normal_score_p95=float(np.quantile(normal_scores, 0.95)))
             if keep_checkpoints:
                 torch.save(state, checkpoints / f"{section.key}.pt")
             if stage == "train-test":

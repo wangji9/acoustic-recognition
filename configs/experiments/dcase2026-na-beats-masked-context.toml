@@ -1,0 +1,10 @@
+dataset = "dcase2026"
+experiment = "na-beats-masked-context"
+model = "masked_band"
+feature = "dcase2026_nabeats_seed0_grid"
+channels = "bands_rdp4"
+feature_batch_size = 12
+epochs = 40
+batch_size = 128
+learning_rate = 0.001
+note = "Freeze NA-BEATs and learn conditional recovery of a masked frequency band from the remaining bands using normal clips."

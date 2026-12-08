@@ -5,13 +5,15 @@ import torch
 from scipy.stats import hmean
 from sklearn.metrics import roc_auc_score
 
-from .models import dense_ae, knn, reference_bank
+from .models import dense_ae, knn, masked_band, reference_bank
 from .models.noise_reference import NoiseReferenceAE
 
 
 def score_clips(features, state, config, device):
     if config["model"] in reference_bank.MODELS:
         return reference_bank.predict(features, state, config)
+    if config["model"] == "masked_band":
+        return masked_band.predict(features, state, config, device)
     normalized = (features - state["mean"].numpy()) / state["scale"].numpy()
     if config["model"] == "knn":
         return knn.predict(state["reference"].numpy(), normalized, config["k"])

@@ -10,7 +10,6 @@ import sys
 import tomllib
 
 from acoustic_recognition.fusion import run_fusion
-from report_six_directions import trainings
 from six_direction_study import SEEDS, completed, select
 
 
@@ -46,10 +45,11 @@ def fits(root, paths, workers):
     prime = ("P5-BEATs-StateEnvironment-Base", SEEDS[0])
     jobs = [(n, s) for n in paths for s in SEEDS if (n, s) != prime]
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        running = pool.submit(job, prime)
+        running = pool.submit(job, prime) if prime[0] in paths else None
         initial = [pair for pair in jobs if not pair[0].startswith("P5")]
         list(pool.map(job, initial))
-        running.result()
+        if running is not None:
+            running.result()
         list(pool.map(job, [pair for pair in jobs if pair not in initial]))
 
 

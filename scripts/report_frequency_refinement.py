@@ -18,12 +18,12 @@ from report_six_directions import machine_metrics, read_rows, save, trainings
 from six_direction_study import SEEDS, completed
 
 
-def paired_change(rows, method, split, rng):
+def paired_change(rows, method, split, rng, reference=BASELINE):
     def measurements(name):
         return {(r["seed"], r["machine"]): [r[k] for k in ("auc_source", "auc_target", "pauc")]
                 for r in rows if r["split"] == split and r["method"] == name}
 
-    base, improved = measurements(BASELINE), measurements(method)
+    base, improved = measurements(reference), measurements(method)
     machines = sorted({machine for _, machine in base})
     first, second = [np.array([[model[seed, machine] for machine in machines] for seed in SEEDS])
                      for model in (base, improved)]
@@ -36,7 +36,7 @@ def paired_change(rows, method, split, rng):
     indices = rng.integers(m, size=(4000, 1, m))
     samples = 100 * (aggregate(second[seeds, indices]) - aggregate(first[seeds, indices]))
     low, high = np.quantile(samples, (0.025, 0.975))
-    return {"split": split, "method": method, "reference": BASELINE, "machines": m,
+    return {"split": split, "method": method, "reference": reference, "machines": m,
             "delta_omega_pp": 100 * float(aggregate(second) - aggregate(first)),
             "paired_bootstrap_95_low_pp": float(low), "paired_bootstrap_95_high_pp": float(high)}
 

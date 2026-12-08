@@ -19,6 +19,11 @@ LEGACY_METHODS = {
     "resnet-sc-adacos": "ResNet-SC-AdaCos (joint Dev/Eval)",
 }
 PARADIGM_TEX = {
+    "预测式自监督": "Predictive SSL",
+    "历史条件扩散": "Conditional DDPM",
+    "音频语言语义": "Audio language",
+    "主动声学感知": "Active sensing",
+    "环境干预与因果解耦": "Intervention",
     "多尺度与分数融合": "Score fusion",
     "扩散建模": "Diffusion",
     "自回归预测": "Causal AR",

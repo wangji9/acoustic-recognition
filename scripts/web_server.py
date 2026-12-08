@@ -41,6 +41,7 @@ GPU_HISTORY = Path(os.getenv("ACOUSTIC_GPU_HISTORY", RESEARCH_RUNS.parent / "log
 NUMBERED_REPORT = RESEARCH_RUNS.parent / "reports/aaai-six-directions"
 TEMPORAL_REPORT = RESEARCH_RUNS.parent / "reports/aaai-temporal-paradigms"
 FREQUENCY_REPORT = RESEARCH_RUNS.parent / "reports/aaai-frequency-refinement"
+FIVE_REPORT = RESEARCH_RUNS.parent / "reports/aaai-five-paradigms"
 
 for d in (WORK, DATASETS_ART, EXP_ART, SOTA_ART, LOGS_DIR):
     d.mkdir(parents=True, exist_ok=True)
@@ -174,7 +175,7 @@ def lab_domain_export(key: str):
 @app.get("/api/lab/table")
 def lab_table(dataset: Literal["dcase2026", "dcase2025", "mimii_due"] = "dcase2026",
               split: Literal["dev", "eval"] = "dev", metric: str = "omega", format: str = "json",
-              study: Literal["all", "numbered", "temporal", "frequency"] = "all"):
+              study: Literal["all", "numbered", "temporal", "frequency", "five"] = "all"):
     if metric not in lab_data.METRICS:
         raise HTTPException(status_code=422, detail="Unknown metric")
     table = lab_data.paper_rows(lab_items(), dataset, split, metric)
@@ -189,8 +190,8 @@ def lab_table(dataset: Literal["dcase2026", "dcase2025", "mimii_due"] = "dcase20
                 row["method"] = f'{number} / {row["method"]}'
         table["rows"] = rows
         table["report_ready"] = (NUMBERED_REPORT / "numbered-and-direction-metrics.csv").is_file()
-    if study in ("temporal", "frequency") and dataset == "dcase2026":
-        report = TEMPORAL_REPORT if study == "temporal" else FREQUENCY_REPORT
+    if study in ("temporal", "frequency", "five") and dataset == "dcase2026":
+        report = {"temporal": TEMPORAL_REPORT, "frequency": FREQUENCY_REPORT, "five": FIVE_REPORT}[study]
         manifest = report / "comparison.csv"
         methods = {row["method"] for row in lab_data.read_csv(manifest) if row["split"] == split}
         table["rows"] = [row for row in table["rows"] if row["method"] in methods]
@@ -227,6 +228,15 @@ def frequency_report(filename: Literal["comparison.csv", "metrics-per-machine-an
                                         "dev-case-recovery.csv", "eval-case-recovery.csv",
                                         "dev-bad-case-band-summary.csv", "dev-bad-case-bands.csv"]):
     path = FREQUENCY_REPORT / filename
+    if not path.is_file():
+        raise HTTPException(status_code=404)
+    return FileResponse(path, media_type="text/csv", filename=filename)
+
+
+@app.get("/api/lab/five/{filename}")
+def five_report(filename: Literal["comparison.csv", "metrics-per-machine-and-seed.csv", "training-stopping.csv",
+                                  "optimization.csv", "paired-deltas.csv", "input-output-audit.csv"]):
+    path = FIVE_REPORT / filename
     if not path.is_file():
         raise HTTPException(status_code=404)
     return FileResponse(path, media_type="text/csv", filename=filename)

@@ -68,8 +68,14 @@ def case_recovery(trials, names, split):
                    "revised_wrong_order_fraction": new, "wrong_order_reduction": old - new}
 
 
-def export(report):
+def export(report, followup=False):
     plan = json.loads((report / "frozen-eval.json").read_text())
+    if followup:
+        extra = json.loads((report / "followup-frozen-eval.json").read_text())
+        for family, models in extra["models"].items():
+            plan["models"][family].extend(models)
+        for key in ("dev_fusions", "eval_fusions"):
+            plan[key].extend(extra[key])
     base = [*plan["reference_methods"], *(method for group in plan["models"].values() for method in group)]
     methods = {split: base + [entry["name"] for entry in plan[f"{split}_fusions"]] for split in ("dev", "eval")}
     root = Path(os.environ["ACOUSTIC_RUN_ROOT"]) / "dcase2026"
@@ -107,8 +113,9 @@ def export(report):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
+    parser.add_argument("--followup", action="store_true")
     args = parser.parse_args()
-    paths = export(args.report)
+    paths = export(args.report, args.followup)
     audit = Path(__file__).with_name("audit_dcase_outputs.py")
     subprocess.run([sys.executable, str(audit), "--data", os.environ["ACOUSTIC_DATA_ROOT"],
                     "--features", os.environ["ACOUSTIC_FEATURE_CACHE"],

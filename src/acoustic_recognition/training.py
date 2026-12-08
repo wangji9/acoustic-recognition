@@ -13,7 +13,7 @@ from .models import (condition_adapter, masked_band, normal_adapter, reference_b
 def fit_model(features, train, validation, config, device, on_epoch=lambda *_: None,
               on_validate=lambda *_: None, on_train=lambda *_: None, domains=None):
     if config["model"] in reference_bank.MODELS:
-        return reference_bank.fit(features, train, domains, config)
+        return reference_bank.fit(features, train, domains, config, validation)
     if config["model"] == "masked_band":
         return masked_band.fit(features, train, validation, config, device,
                                on_epoch, on_validate, on_train)
@@ -51,6 +51,9 @@ def fit_model(features, train, validation, config, device, on_epoch=lambda *_: N
     model = (NoiseReferenceAE(features.shape[-1], config["bottleneck"], config["reference"])
              if is_temporal else DenseAE(features.shape[1], config["bottleneck"])).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=config["learning_rate"])
+    scheduler = (torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=config["epochs"],
+                                                             eta_min=0.02 * config["learning_rate"])
+                 if config.get("ae_cosine") else None)
     stopping = EarlyStopping(config)
     train_tensor = torch.from_numpy(normalized[train]).to(device)
     validation_tensor = torch.from_numpy(normalized[validation]).to(device)
@@ -93,4 +96,6 @@ def fit_model(features, train, validation, config, device, on_epoch=lambda *_: N
                                                    for key, value in model.state_dict().items()})
         if stopping.reached(epoch, val_loss):
             break
+        if scheduler is not None:
+            scheduler.step()
     return state, history

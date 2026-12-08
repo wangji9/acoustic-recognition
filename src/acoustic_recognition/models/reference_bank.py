@@ -38,7 +38,7 @@ def local_score(queries, reference, neighbors, radius, strength):
     return raw / np.power(typical, strength)
 
 
-def fit(features, train, domains, config):
+def fit(features, train, domains, config, validation=None):
     method = config["model"]
     data = features[train].reshape(len(train), -1, features.shape[-1])
     source = domains[train] == "source"
@@ -94,7 +94,13 @@ def fit(features, train, domains, config):
                             svd_solver="randomized", random_state=config["seed"]).fit(vectors)
             bank = {"center": projector.mean_, "axes": projector.components_}
         banks.append({key: torch.from_numpy(value) for key, value in bank.items()})
-    return {"banks": banks}, []
+    state = {"banks": banks}
+    if "band_common_weight" in config:
+        scores = view_scores(features[validation], state, config)
+        lower, center, upper = np.quantile(scores, (0.25, 0.5, 0.75), axis=1)
+        state["band_center"] = torch.from_numpy(center)
+        state["band_scale"] = torch.from_numpy(np.maximum(upper - lower, 1e-6))
+    return state, []
 
 
 def score_view(vectors, bank, config):
@@ -134,10 +140,20 @@ def score_view(vectors, bank, config):
     return np.mean((centered - reconstruction) ** 2, axis=1)
 
 
-def predict(features, state, config):
+def view_scores(features, state, config):
     views = features.reshape(len(features), -1, features.shape[-1]).transpose(1, 0, 2)
-    scores = np.stack([score_view(unit(view), {key: item.numpy() for key, item in bank.items()}, config)
-                       for view, bank in zip(views, state["banks"], strict=True)])
+    return np.stack([score_view(unit(view), {key: item.numpy() for key, item in bank.items()}, config)
+                     for view, bank in zip(views, state["banks"], strict=True)])
+
+
+def predict(features, state, config):
+    scores = view_scores(features, state, config)
+    if "band_center" in state:
+        scores = (scores - state["band_center"].numpy()[:, None]) / state["band_scale"].numpy()[:, None]
+        common = np.median(scores, axis=0)
+        peaks = np.sort(scores, axis=0)[-2:].mean(axis=0)
+        weight = config["band_common_weight"]
+        return weight * common + (1 - weight) * (peaks - common)
     if config["aggregation"] == "max":
         return scores.max(axis=0)
     if config["aggregation"] == "top_quarter":

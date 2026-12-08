@@ -21,6 +21,16 @@ experiment = "NA-BEATs-DomainBalanced-FrequencyKNN-shrink"
 density_strength = 0.45
 target_allowance = 0.8
 
+[[frequency_models]]
+experiment = "NA-BEATs-DomainBalanced-FrequencyKNN-Common35"
+followup = true
+band_common_weight = 0.35
+
+[[frequency_models]]
+experiment = "NA-BEATs-DomainBalanced-FrequencyKNN-Common75"
+followup = true
+band_common_weight = 0.75
+
 [trajectory]
 dataset = "dcase2026"
 feature = "coherent_trajectory"
@@ -79,6 +89,16 @@ family = "autoencoder"
 channels = "trajectory_pair"
 bottleneck = 12
 epochs = 240
+
+[[trajectory_models]]
+experiment = "HarmonicTrajectory-Coherent-BottleneckAE-Cosine480"
+model = "temporal_ae"
+family = "autoencoder"
+followup = true
+channels = "trajectory_pair"
+bottleneck = 12
+epochs = 480
+ae_cosine = true
 
 [[trajectory_models]]
 experiment = "HarmonicTrajectory-Coherent-LatentDDPM"

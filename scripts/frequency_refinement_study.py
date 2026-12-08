@@ -20,7 +20,7 @@ PREFIX = "NA-BEATs-DomainContrastive-FrequencyKNN"
 PLAN = Path("configs/studies/dcase2026-frequency-refinement.toml")
 
 
-def load_models(report):
+def load_models(report, followup=False):
     with PLAN.open("rb") as stream:
         plan = tomllib.load(stream)
     directory = report / "configs"
@@ -29,6 +29,8 @@ def load_models(report):
     for view, group in (("frequency", plan["frequency_models"]), ("trajectory", plan["trajectory_models"])):
         for entry in group:
             values = {**plan[view], **entry}
+            if values.pop("followup", False) != followup:
+                continue
             name = values["experiment"]
             families.setdefault(values.pop("family", view), []).append(name)
             path = directory / (name + ".toml")
@@ -107,15 +109,40 @@ def lock(dev, report, families):
     print(json.dumps(winners, indent=2), flush=True)
 
 
+def followup(root, report, families, configs, workers):
+    fit_jobs(root / "dev", configs, workers)
+    candidates = []
+    for branch in families["frequency"]:
+        suffix = branch.rsplit("-", 1)[-1]
+        for method in ("equal", "bounded"):
+            candidates.append({"name": f"{PREFIX}-{suffix}-{method}", "members": [ANCHOR, branch],
+                               "weights": [2, 1], "method": method, "normalization": "iqr"})
+    extended = {"name": f"{PREFIX}-Plus-HarmonicAE480", "members": [ANCHOR, FREQUENCY, families["autoencoder"][0]],
+                "weights": [4, 2, 1], "method": "equal", "normalization": "iqr"}
+    fit_fusions(root / "dev", [*candidates, extended])
+    trials = completed(root / "dev")
+    winner = select(trials, tuple(item["name"] for item in candidates))
+    eligible = [item for item in candidates if item["name"] == winner]
+    plan = {"models": families, "dev_fusions": [*candidates, extended], "eval_fusions": [*eligible, extended],
+            "selection": {"spectral_common_mode": winner, "extended_autoencoder": extended["name"]}}
+    (report / "followup-frozen-eval.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(plan["selection"], indent=2), flush=True)
+    fit_jobs(root / "eval", configs, workers)
+    fit_fusions(root / "eval", plan["eval_fusions"])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
-    parser.add_argument("stage", choices=("dev", "lock", "eval", "all"))
+    parser.add_argument("stage", choices=("dev", "lock", "eval", "all", "followup"))
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
     args.report.mkdir(parents=True, exist_ok=True)
     root = Path(os.environ["ACOUSTIC_RUN_ROOT"]) / "dcase2026"
-    families, configs = load_models(args.report)
+    families, configs = load_models(args.report, followup=args.stage == "followup")
+    if args.stage == "followup":
+        followup(root, args.report, families, configs, args.workers)
+        return
     if args.stage in ("dev", "all"):
         fit_jobs(root / "dev", configs, args.workers)
     if args.stage in ("lock", "all"):

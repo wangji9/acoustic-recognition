@@ -69,7 +69,8 @@ def main():
             "stop_rule": "Original and refined configurations completed, plus 480-epoch extension for material tail improvements."}
     (args.report / "refinement-frozen-eval.json").write_text(json.dumps(plan, indent=2) + "\n")
     print(json.dumps(plan, indent=2), flush=True)
-    fits(root / "eval", {**paths, **extended}, args.workers)
+    needed = {name: original[name] for name in final.values() if name in original}
+    fits(root / "eval", {**needed, **paths, **extended}, args.workers)
     fusions(root / "eval", candidates)
 
 

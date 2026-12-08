@@ -9,7 +9,7 @@ from five_paradigm_study import fits
 from six_direction_study import completed, select
 
 
-def configurations(report, refinement):
+def configurations(report, refinement, conditions=False):
     shared = dict(dataset="dcase2026", model="recording_density", channels="near", components=16,
                   epochs=240, learning_rate=0.04, early_stop_min_epochs=40,
                   early_stop_patience=25, early_stop_relative_delta=0.0001, joint=True)
@@ -26,6 +26,10 @@ def configurations(report, refinement):
             trials[f"NA-BEATs-RDP4-{label}JointDensity{rank}"] = dict(feature="dcase2026_nabeats_seed0_grid",
                 channels="bands_rdp4", domain_shift=shift, components=rank)
         trials["NA-DaSheng-DomainShift-KernelDensity16"] = dict(feature=backbones["NA-DaSheng"], domain_shift=True)
+    if conditions:
+        trials = {f"NA-BEATs-StateGaussian-{mode}": dict(model="operating_state", condition_labels=mode,
+                  epochs=0, feature="dcase2026_nabeats_seed0_grid", channels="bands_rdp4", components=64)
+                  for mode in ("hidden", "shuffled", "observed")}
     directory = report / "configs"
     directory.mkdir(parents=True, exist_ok=True)
     paths = {}
@@ -42,11 +46,13 @@ if __name__ == "__main__":
     parser.add_argument("report", type=Path)
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument("--refine", action="store_true")
+    parser.add_argument("--conditions", action="store_true")
     args = parser.parse_args()
     root = Path(os.environ["ACOUSTIC_RUN_ROOT"]) / "dcase2026"
-    paths = configurations(args.report, args.refine)
+    paths = configurations(args.report, args.refine, args.conditions)
     fits(root / "dev", paths, args.workers)
-    if args.refine:
+    if args.refine or args.conditions:
         selected = select(completed(root / "dev"), tuple(paths))
-        (args.report / "frozen-eval.json").write_text(json.dumps(dict(selected=selected, methods=list(paths)), indent=2))
+        filename = "conditions-frozen-eval.json" if args.conditions else "frozen-eval.json"
+        (args.report / filename).write_text(json.dumps(dict(selected=selected, methods=list(paths)), indent=2))
         fits(root / "eval", paths, args.workers)

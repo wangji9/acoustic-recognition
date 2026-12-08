@@ -7,6 +7,7 @@ from pathlib import Path
 from statistics import mean
 import subprocess
 import sys
+import time
 import tomllib
 
 
@@ -90,23 +91,52 @@ def run_fusion_grid(root, report):
             subprocess.run(command, check=True)
 
 
-def freeze(root, report):
-    methods = completed(root)
+def required_methods(report):
     required = set()
     for prefix in PREFIXES:
         for path in Path("configs/experiments").glob(f"dcase2026-{prefix}-*.toml"):
             required.add(tomllib.loads(path.read_text())["experiment"])
     fusion_grid = json.loads((report / "fusion-grid.json").read_text())
     required.update(candidate["name"] for candidate in fusion_grid)
-    missing = [method for method in sorted(required) if any(seed not in methods.get(method, {}) for seed in SEEDS)]
-    if missing:
-        raise RuntimeError(f"Still missing Dev runs for {', '.join(missing)}")
+    return sorted(required), fusion_grid
+
+
+def write_study(path, groups, fusion=None):
+    lines = [f"seeds = {list(SEEDS)}"]
+    if fusion is None:
+        lines.append("fusion = []")
+    lines.extend(["", "[eval]", f"groups = {json.dumps(groups)}"])
+    if fusion is not None:
+        lines.extend(["", "[[fusion]]", f'name = {json.dumps(fusion["name"])}', 'method = "equal"',
+                      f'members = {json.dumps(fusion["members"])}', f'normalization = {json.dumps(fusion["normalization"])}'])
+        if "weights" in fusion:
+            lines.append(f'weights = {json.dumps(fusion["weights"])}')
+    path.write_text("\n".join(lines) + "\n")
+
+
+def freeze(root, report, wait=False):
+    required, fusion_grid = required_methods(report)
+    previous = None
+    while True:
+        methods = completed(root)
+        missing = [method for method in required if any(seed not in methods.get(method, {}) for seed in SEEDS)]
+        if not missing:
+            break
+        if not wait:
+            raise RuntimeError(f"Still missing Dev runs for {', '.join(missing)}")
+        if previous != missing:
+            print(f"Awaiting Dev runs for {', '.join(missing)}", flush=True)
+        previous = missing
+        time.sleep(25)
 
     numbered = {"E0": "Official AE / MSE"}
     numbered.update({f"E{i}": select(methods, (f"E{i}-",)) for i in range(1, 8)})
     base = report / "selected-base.json"
     if base.is_file() and any(numbered[label] != method for label, method in json.loads(base.read_text()).items()):
         raise RuntimeError("The numbered selection differs from the base Eval lock")
+    locked_fusion = report / "selected-fusion.json"
+    if locked_fusion.is_file() and numbered["E7"] != json.loads(locked_fusion.read_text())["name"]:
+        raise RuntimeError("The selected fusion differs from the existing Eval lock")
     directions = {label: select(methods, patterns) for label, patterns in DIRECTIONS.items()}
     fusion = next(candidate for candidate in fusion_grid if candidate["name"] == numbered["E7"])
     controls = ["na-beats-condition-adapter-es100", "na-beats-masked-context-es100",
@@ -125,12 +155,7 @@ def freeze(root, report):
                  1 if feature.startswith("dcase2026_na") else 2)
         groups[group].append(method)
     active = [group for group in groups if group]
-    lines = [f"seeds = {list(SEEDS)}", "", "[eval]", f"groups = {json.dumps(active)}", "",
-             "[[fusion]]", f'name = {json.dumps(fusion["name"])}', 'method = "equal"',
-             f'members = {json.dumps(fusion["members"])}', f'normalization = {json.dumps(fusion["normalization"])}']
-    if "weights" in fusion:
-        lines.append(f'weights = {json.dumps(fusion["weights"])}')
-    (report / "frozen-eval.toml").write_text("\n".join(lines) + "\n")
+    write_study(report / "frozen-eval.toml", active, fusion)
     for name, values in (("selected-numbered", numbered), ("direction-winners", directions)):
         (report / f"{name}.json").write_text(json.dumps(values, indent=2) + "\n")
     print(json.dumps({"numbered": numbered, "directions": directions}, indent=2))
@@ -140,25 +165,40 @@ def freeze_base(root, report):
     methods = completed(root)
     ids = ("E1", "E2", "E3", "E5", "E6")
     numbers = {number: select(methods, (number + "-",)) for number in ids}
-    content = f"seeds = {list(SEEDS)}\nfusion = []\n\n[eval]\ngroups = {json.dumps([list(numbers.values())])}\n"
-    (report / "frozen-eval-base.toml").write_text(content)
+    write_study(report / "frozen-eval-base.toml", [list(numbers.values())])
     (report / "selected-base.json").write_text(json.dumps(numbers, indent=2) + "\n")
     print(json.dumps(numbers, indent=2))
 
 
+def freeze_fusion(root, report):
+    methods = completed(root)
+    fusion_grid = json.loads((report / "fusion-grid.json").read_text())
+    for candidate in fusion_grid:
+        if any(seed not in methods.get(candidate["name"], {}) for seed in SEEDS):
+            raise RuntimeError(f'Awaiting the full Dev grid for {candidate["name"]}')
+    name = select(methods, ("E7-",))
+    selected = next(candidate for candidate in fusion_grid if candidate["name"] == name)
+    write_study(report / "frozen-eval-fusion.toml", [selected["members"]], selected)
+    (report / "selected-fusion.json").write_text(json.dumps(selected, indent=2) + "\n")
+    print(json.dumps(selected, indent=2))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=("fusion", "freeze", "freeze-base"))
+    parser.add_argument("stage", choices=("fusion", "freeze", "freeze-base", "freeze-fusion"))
     parser.add_argument("report", type=Path)
+    parser.add_argument("--wait", action="store_true")
     args = parser.parse_args()
     args.report.mkdir(parents=True, exist_ok=True)
     root = Path(os.environ["ACOUSTIC_RUN_ROOT"]) / "dcase2026" / "dev"
     if args.stage == "fusion":
         run_fusion_grid(root, args.report)
     elif args.stage == "freeze":
-        freeze(root, args.report)
-    else:
+        freeze(root, args.report, args.wait)
+    elif args.stage == "freeze-base":
         freeze_base(root, args.report)
+    else:
+        freeze_fusion(root, args.report)
 
 
 if __name__ == "__main__":

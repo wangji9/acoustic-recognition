@@ -39,10 +39,11 @@ def validation_scores(path):
     return {section: np.asarray(values) for section, values in scores.items()}
 
 
-def latest(root, name, seed):
+def latest(root, name, seed, require_validation=False):
     for path in sorted(root.glob(f"*_{name}_s{seed}"), reverse=True):
         info = json.loads((path / "run.json").read_text(encoding="utf-8"))
-        if info["status"] == "complete" and info["experiment"] == name:
+        if (info["status"] == "complete" and info["experiment"] == name
+                and (not require_validation or (path / "validation_scores.csv").is_file())):
             return path
     raise FileNotFoundError(f"No completed inputs for {name}, seed {seed}, under {root}")
 
@@ -106,7 +107,7 @@ def main():
     if args.weights and (len(args.weights) != len(args.members) or not all(weight > 0 for weight in args.weights)):
         parser.error("Provide one positive weight per member")
     root = Path(os.getenv("ACOUSTIC_RUN_ROOT", "artifacts/research/runs")) / "dcase2026" / args.split
-    members = [latest(root, name, args.seed) for name in args.members]
+    members = [latest(root, name, args.seed, require_validation=args.normalization != "p95") for name in args.members]
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     run = root / f"{stamp}_{args.name}_s{args.seed}"
     run.mkdir()

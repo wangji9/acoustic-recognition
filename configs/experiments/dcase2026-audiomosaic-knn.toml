@@ -1,0 +1,6 @@
+dataset = "dcase2026"
+experiment = "audiomosaic-knn"
+model = "knn"
+feature = "audiomosaic"
+feature_batch_size = 12
+note = "Frozen AudioMosaic ViT-B/16 author checkpoint with the shared kNN backend."

@@ -11,6 +11,7 @@ import torch
 import torch.nn.functional as F
 import torchaudio
 from scipy.signal import resample_poly
+from .foundation import REPOSITORIES, representation
 
 
 @lru_cache(maxsize=1)
@@ -42,8 +43,9 @@ def extract(paths, feature, device, batch_size, progress=lambda *_: None):
     ).to(device) if feature in ("logmel", "logmel_temporal") else None
     progress(0, len(paths))
     noise_aware = feature.startswith("dcase2026_na")
+    frequency_grid = feature.endswith("_grid")
     if noise_aware:
-        encoder = noise_aware_encoder(feature, device)
+        encoder = noise_aware_encoder(feature.removesuffix("_grid"), device)
     elif feature == "dasheng":
         encoder = dasheng_encoder(device)
     else:
@@ -55,8 +57,28 @@ def extract(paths, feature, device, batch_size, progress=lambda *_: None):
             for _, group in groupby(clips, key=lambda clip: clip.shape):
                 wave = torch.from_numpy(np.stack(list(group))).to(device)
                 clips_count, channels, samples = wave.shape
+                if feature in REPOSITORIES:
+                    batches.append(representation(wave[:, 0], feature, device).cpu())
+                    continue
                 if noise_aware:
-                    embedding = encoder(wave[:, 0], wave[:, 1]).mean(dim=1)
+                    tokens = encoder(wave[:, 0], wave[:, 1])
+                    if frequency_grid:
+                        bands = 128 // encoder.patch_embedding.stride[1]
+                        grid = tokens.reshape(clips_count, -1, bands, tokens.shape[-1])
+                        means = grid.mean(dim=1)
+                        deviations = (grid - means[:, None]).norm(dim=-1)
+                        relative = deviations / deviations.amax(dim=1, keepdim=True).clamp_min(1e-8)
+                        views = [tokens.mean(dim=1, keepdim=True), means]
+                        for strength in (4, 8):
+                            weights = (1 + relative) ** strength
+                            weights = weights / weights.sum(dim=1, keepdim=True)
+                            views.append((grid * weights.unsqueeze(-1)).sum(dim=1))
+                        # The four time bins support a separately scored short-event view.
+                        bins = F.adaptive_avg_pool1d(grid.mean(dim=2).transpose(1, 2), 4).transpose(1, 2)
+                        views.append(bins)
+                        embedding = torch.cat(views, dim=1)
+                    else:
+                        embedding = tokens.mean(dim=1)
                     batches.append(embedding[:, None].cpu())
                     continue
                 wave = wave.reshape(-1, samples)
@@ -77,6 +99,11 @@ def select_channels(features, channels):
     if channels == "paired":
         return features
     near = features[:, 0]
+    if channels in ("bands", "bands_rdp4", "bands_rdp8", "time_bins"):
+        bands = (near.shape[1] - 5) // 3
+        views = {"bands": slice(1, 1 + bands), "bands_rdp4": slice(1 + bands, 1 + 2 * bands),
+                 "bands_rdp8": slice(1 + 2 * bands, 1 + 3 * bands), "time_bins": slice(-4, None)}
+        return near[:, views[channels]]
     if channels == "near":
         return near
     far = features[:, 1]

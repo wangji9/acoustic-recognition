@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "na-beats-bands-rdp8"
+model = "prototype"
+feature = "dcase2026_nabeats_seed0_grid"
+feature_batch_size = 12
+channels = "bands_rdp8"
+note = "Relative-deviation exponent ablation gamma=8."

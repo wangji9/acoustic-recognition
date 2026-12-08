@@ -1,0 +1,6 @@
+dataset = "dcase2026"
+experiment = "audiomosaic-prototype"
+model = "prototype"
+feature = "audiomosaic"
+feature_batch_size = 12
+note = "Frozen AudioMosaic author checkpoint with the shared prototype backend."

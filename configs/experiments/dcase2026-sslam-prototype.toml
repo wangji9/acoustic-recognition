@@ -1,0 +1,6 @@
+dataset = "dcase2026"
+experiment = "sslam-prototype"
+model = "prototype"
+feature = "sslam"
+feature_batch_size = 12
+note = "Frozen SSLAM author checkpoint with the shared prototype backend."

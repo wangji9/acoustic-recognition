@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "na-beats-bands-rdp4"
+model = "prototype"
+feature = "dcase2026_nabeats_seed0_grid"
+feature_batch_size = 12
+channels = "bands_rdp4"
+note = "Per-frequency prototype scores with relative-deviation temporal weighting gamma=4."

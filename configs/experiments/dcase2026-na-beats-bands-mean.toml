@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "na-beats-bands-mean"
+model = "prototype"
+feature = "dcase2026_nabeats_seed0_grid"
+feature_batch_size = 12
+channels = "bands"
+note = "Per-frequency prototype scores with average temporal pooling."

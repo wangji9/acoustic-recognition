@@ -1,0 +1,8 @@
+dataset = "dcase2026"
+experiment = "na-beats-temporal-prototype"
+model = "prototype"
+feature = "dcase2026_nabeats_seed0_grid"
+feature_batch_size = 12
+channels = "time_bins"
+aggregation = "top_quarter"
+note = "Score every time bin against normal prototypes and retain the largest error."

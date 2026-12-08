@@ -238,12 +238,12 @@ def start_time(meta, path):
 def technology_paradigm(meta):
     name = meta["experiment"].casefold()
     model = meta.get("model")
+    if model == "fusion":
+        return "多尺度与分数融合"
     if model == "token_diffusion" or "diffusion" in name:
         return "扩散建模"
     if model == "causal_tokens" or "causal" in name:
         return "自回归预测"
-    if model == "fusion":
-        return "多尺度与分数融合"
     if name.startswith(("e4-", "e5-", "d2-", "noise-reference")) or name.startswith("merl-"):
         return "双通道与噪声感知"
     if model in ("masked_band", "temporal_tokens", "temporal_corruption", "normal_adapter") or "adapter" in name:
@@ -252,7 +252,7 @@ def technology_paradigm(meta):
         return "无监督分布与状态建模"
     if name.startswith(("e6-", "d4-")) or model in ("local_knn", "temporal_bank") or "prototype" in name:
         return "原型、局部密度与记忆库"
-    if model in ("dense_ae", "temporal_ae") or meta["protocol"] == "official" or "ae" in name and name.endswith("historical)"):
+    if model in ("dense_ae", "temporal_ae") or meta["protocol"] == "official" or name.startswith("convae"):
         return "自编码与重构"
     if meta["protocol"] in ("joint", "legacy"):
         return "历史监督与合训"

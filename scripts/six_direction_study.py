@@ -107,11 +107,13 @@ def write_study(path, groups, fusion=None):
     if fusion is None:
         lines.append("fusion = []")
     lines.extend(["", "[eval]", f"groups = {json.dumps(groups)}"])
-    if fusion is not None:
-        lines.extend(["", "[[fusion]]", f'name = {json.dumps(fusion["name"])}', 'method = "equal"',
-                      f'members = {json.dumps(fusion["members"])}', f'normalization = {json.dumps(fusion["normalization"])}'])
-        if "weights" in fusion:
-            lines.append(f'weights = {json.dumps(fusion["weights"])}')
+    candidates = (fusion,) if isinstance(fusion, dict) else fusion or ()
+    for candidate in candidates:
+        lines.extend(["", "[[fusion]]", f'name = {json.dumps(candidate["name"])}', 'method = "equal"',
+                      f'members = {json.dumps(candidate["members"])}',
+                      f'normalization = {json.dumps(candidate["normalization"])}'])
+        if "weights" in candidate:
+            lines.append(f'weights = {json.dumps(candidate["weights"])}')
     path.write_text("\n".join(lines) + "\n")
 
 

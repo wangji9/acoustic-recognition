@@ -57,6 +57,10 @@ class LatentFlowDiffusion(nn.Module):
                 transformed,_=self.flow(clean,cond)
                 difference=difference+(z-transformed).square().mean(-1)
                 reconstruction=reconstruction+(tokens-clean).square().mean(-1)
+        if config.get("robust_tail"):
+            # Sparse high-error patches and stable low-loss clips carry different evidence.
+            values=torch.stack((nll,reconstruction/6,difference/6),-1).flatten(1,2)
+            return .65*values.mean(1)+.35*values.topk(4,dim=1).values.mean(1)
         return torch.stack((nll,reconstruction/6,difference/6),-1).mean((1,2))
 
 

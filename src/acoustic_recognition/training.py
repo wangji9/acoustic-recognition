@@ -16,7 +16,7 @@ from .models import intervention_metric, normal_transport, patch_learning, seman
 def fit_model(features, train, validation, config, device, on_epoch=lambda *_: None,
               on_validate=lambda *_: None, on_train=lambda *_: None, domains=None, conditions=None, teacher=None):
     if config["model"] == "crisp_ad":
-        return crisp_ad.fit(features,train,validation,domains,config,device,on_epoch,on_validate,on_train)
+        return crisp_ad.fit(features,train,validation,domains,config,device,on_epoch,on_validate,on_train,teacher)
     if config["model"] == "flow_diffusion":
         return flow_diffusion.fit(features,train,validation,config,device,on_epoch,on_validate,on_train)
     if config["model"] == "paired_canonical":

@@ -1,6 +1,8 @@
 """Relative-context, counterfactual and domain-structured acoustic scoring."""
 
 import math
+import os
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -27,6 +29,10 @@ class RelativeContext(nn.Module):
         self.decoder = nn.Sequential(nn.Linear(3*width,width),nn.SiLU(),nn.Linear(width,width))
         self.effect = nn.Sequential(nn.Linear(3*width,width),nn.SiLU(),nn.Linear(width,1))
         self.concepts = nn.Linear(width,6)
+        self.language = nn.Linear(width,6)
+        self.far_reliability = nn.Linear(7,1)
+        self.expert_effect = nn.Linear(3*width,6)
+        self.expert_router = nn.Linear(width,6)
         self.relation = nn.Parameter(torch.zeros(3))
 
     def encode(self,x):
@@ -53,7 +59,12 @@ class RelativeContext(nn.Module):
         if self.context in ("freq","dual","both"):
             mask &= ~neighbor_band
             bias = bias + neighbor_band*self.relation[1]
-        if self.context=="dual":
+        stereo=self.context in ("dual","gated")
+        if self.context=="gated":
+            geometry=torch.cat((x[...,-6:],x[...,width:2*width].square().mean(-1,keepdim=True)),-1)
+            confidence=self.far_reliability(geometry).sigmoid()
+            env=env*confidence
+        if stereo:
             context=torch.cat((flat,env.flatten(1,2),reference),dim=1)
             bias=torch.cat((bias.masked_fill(mask,-torch.inf),
                             torch.eye(t*b,device=x.device).mul(self.relation[2]).masked_fill(~torch.eye(t*b,device=x.device,dtype=torch.bool),-torch.inf),
@@ -65,7 +76,7 @@ class RelativeContext(nn.Module):
                                                    self.values(context)[:,None],attn_mask=bias)
         expected=self.context_output(attention.squeeze(1).reshape(n,t,b,width))
         state=expected.mean(1,keepdim=True)
-        environmental=env if self.context=="dual" else torch.zeros_like(env)
+        environmental=env if stereo else torch.zeros_like(env)
         counterfactual=self.decoder(torch.cat((expected,environmental,state*environmental),-1))
         background=self.background(environmental)
         reference_dist=(z-expected).square().mean(-1)
@@ -73,9 +84,14 @@ class RelativeContext(nn.Module):
         gap=reference_dist-(z-(z.sum(1,keepdim=True)-z)/(t-1)).square().mean(-1)
         concept_values=self.concepts(machine)
         concept=(concept_values-x[...,2*width+26:2*width+32]).square().mean(-1)
+        effect_input=torch.cat((machine,expected,machine-expected),-1)
+        effect=self.effect(effect_input).squeeze(-1)
+        if self.context=="gated":
+            mixture=self.expert_router(expected).log_softmax(-1)
+            effect=effect+.5*(mixture+self.expert_effect(effect_input)).logsumexp(-1)
         result=dict(context=reference_dist,relative=reference_dist-.25*background_dist,
                     counterfactual=(z-counterfactual).square().mean(-1),
-                    effect=self.effect(torch.cat((machine,expected,machine-expected),-1)).squeeze(-1),
+                    effect=effect,
                     gap=gap,concept=concept,concept_values=concept_values,machine=machine,env=env,expected=expected)
         return result
 
@@ -125,7 +141,7 @@ def columns(result, state, config):
     return torch.stack((context,counterfactual,effect,manifold,pool(result["gap"]),pool(result["concept"])),dim=1)
 
 
-def objective(model,batch,anchors,config,generator=None):
+def objective(model,batch,anchors,config,generator=None,language=None):
     width=config["adapter_width"]
     env=environment(batch,width,generator)
     clean, nuisance=model(batch,anchors),model(env,anchors)
@@ -133,6 +149,9 @@ def objective(model,batch,anchors,config,generator=None):
     loss=loss+.4*F.smooth_l1_loss(clean["expected"],nuisance["expected"])
     if config.get("concept_supervision"):
         loss=loss+.5*clean["concept"].mean()
+    if language is not None:
+        pred=model.language(clean["machine"].mean((1,2))).log_softmax(-1)
+        loss=loss+.25*F.kl_div(pred,language,reduction="batchmean")
     if config.get("pair_rank"):
         faulty,mask=mechanics(batch,width,generator,config.get("effect_family"))
         synthetic=model(faulty,anchors)
@@ -143,10 +162,21 @@ def objective(model,batch,anchors,config,generator=None):
         loss=loss+.35*(F.softplus(clean["effect"]).mean()+F.softplus(-synthetic["effect"][mask]).mean())
         loss=loss+.20*F.smooth_l1_loss(synthetic["effect"],synthetic_env["effect"])
         loss=loss+.15*F.smooth_l1_loss(synthetic["effect"][~mask],clean["effect"][~mask])
+        if config.get("hard_normal"):
+            hard=pool(nuisance["effect"])
+            loss=loss+.25*F.softplus(.35+hard-pool(synthetic_env["effect"])).mean()
     if config.get("structured"):
         near=(clean["machine"]-nuisance["machine"]).square().mean()
         spread=clean["machine"].mean((1,2)).std(0).mean()
         loss=loss+.15*near+.1*F.relu(.3-spread)
+    if config.get("rank_distill"):
+        # Pairwise soft teacher consensus over normal-only acoustic evidence.
+        teachers=torch.stack((pool(clean["relative"]),pool(clean["counterfactual"]),
+                              pool(clean["concept"])),dim=-1).detach()
+        teachers=(teachers-teachers.mean(0))/teachers.std(0).clamp_min(.03)
+        preference=(teachers-teachers.roll(1,0)).sigmoid().mean(1)
+        student=pool(clean["effect"])
+        loss=loss+.35*F.binary_cross_entropy_with_logits(student-student.roll(1),preference)
     return loss
 
 
@@ -158,7 +188,7 @@ def evaluate(model,data,anchors,group,config):
     return learn_manifold(hidden,group,config["prototypes"],config["seed"])
 
 
-def fit(features,train,val,domains,config,device,on_epoch,on_validate,on_train):
+def fit(features,train,val,domains,config,device,on_epoch,on_validate,on_train,teacher=None):
     torch.manual_seed(config["seed"])
     width=config["adapter_width"]
     encoder,_,measured=compress(torch.as_tensor(features[train],device=device))
@@ -171,6 +201,13 @@ def fit(features,train,val,domains,config,device,on_epoch,on_validate,on_train):
                location=loc,spread=spread)
     data=torch.cat([prepare(x,state,device) for x in np.array_split(features, max(1,len(features)//100))])
     fit_data=data[train]
+    language=None
+    if teacher is not None:
+        path=Path(os.environ["ACOUSTIC_FOUNDATION_ROOT"])/"clap/acoustic-attribute-prompts.npz"
+        text=F.normalize(torch.as_tensor(np.load(path)["embeddings"],device=device),dim=-1)
+        audio=F.normalize(torch.as_tensor(teacher,device=device).flatten(1),dim=-1)
+        language=(audio@text.T/.07).softmax(-1)
+    train_ids=np.asarray(train)
     # Train-only context anchors from distinct normal operating states.
     centers=KMeans(n_clusters=config["prototypes"],n_init=4,random_state=config["seed"]).fit(fit_data[...,:width].mean((1,2)).cpu())
     anchors=torch.as_tensor(centers.cluster_centers_,device=device,dtype=fit_data.dtype)
@@ -185,7 +222,8 @@ def fit(features,train,val,domains,config,device,on_epoch,on_validate,on_train):
         losses=[]
         for ids in torch.randperm(len(train),device=device).split(config["batch_size"]):
             optim.zero_grad(set_to_none=True)
-            loss=objective(model,fit_data[ids],anchors,config)
+            labels=language[train_ids[ids.cpu().numpy()]] if language is not None else None
+            loss=objective(model,fit_data[ids],anchors,config,language=labels)
             loss.backward()
             optim.step()
             losses.append(loss.detach()*len(ids))
@@ -193,7 +231,7 @@ def fit(features,train,val,domains,config,device,on_epoch,on_validate,on_train):
         model.eval()
         with torch.no_grad():
             generator=torch.Generator(device=device).manual_seed(config["seed"]+100)
-            value=objective(model,data[val],anchors,config,generator).item()
+            value=objective(model,data[val],anchors,config,generator,language[val] if language is not None else None).item()
         row=dict(epoch=epoch,train_loss=(sum(losses)/len(train)).item(),validation_loss=value,
                  learning_rate=config["learning_rate"])
         on_epoch(row)

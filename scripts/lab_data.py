@@ -263,7 +263,11 @@ def technology_paradigm(meta):
                   "intervention_metric": "环境干预与因果解耦", "patch_future": "预测式自监督",
                   "patch_diffusion": "历史条件扩散", "patch_language": "音频语言语义",
                   "patch_acquisition": "主动声学感知", "patch_intervention": "环境干预与因果解耦",
-                  "patch_reference": "自监督与域适配"}
+                  "patch_reference": "自监督与域适配", "flow_diffusion": "历史条件扩散"}
+    if model == "crisp_ad":
+        return next((label for marker,label in (("-p1-","预测式自监督"),("-p3-","音频语言语义"),
+                    ("-p4-","主动声学感知"),("-p5-","环境干预与因果解耦")) if marker in "-"+name),
+                    "无监督分布与状态建模")
     if model in categories:
         return categories[model]
     if model == "fusion":

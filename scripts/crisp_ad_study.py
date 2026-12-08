@@ -1,6 +1,7 @@
 """Run matched CRISP-AD experiments under the existing normal-only Dev protocol."""
 
 import argparse
+import fcntl
 import os
 from pathlib import Path
 
@@ -37,26 +38,39 @@ def variants():
               epochs=110,score_weights=weight)
     for policy in ("cheap","fixed","adaptive","full"):
         yield "P4-CRISP-AD-EvidenceRouting-"+policy,dict(manifold,routing=policy,route_budget=.4)
+    gated=dict(manifold,context="gated",hard_normal=True)
+    yield "U1-P1-NA-BEATs-ReliabilityGatedCRCD",dict(COMMON,context="gated",score_weights=[1,0,0,0,0,0])
+    yield "U2-P2-NA-BEATs-FlowDiff-ConditionalTail",dict(COMMON,model="flow_diffusion",adapter_width=128,
+          epochs=110,score_weights=[.5,0,.5],robust_tail=True)
+    yield "U3-P3-CRISP-AD-CLAP-AttributeDistillation",dict(gated,concept_supervision=True,teacher_feature="clap",
+          score_weights=[.2,.15,.2,.25,0,.2])
+    yield "U4-P4-CRISP-AD-GatedEvidenceRouting",dict(gated,routing="adaptive",route_budget=.4)
+    yield "U5-P5-CRISP-AD-SelectivePairedManifold",gated
+    yield "U5d-P5-CRISP-AD-SelectivePairwiseDistillation",dict(gated,rank_distill=True)
 
 
 def fusion_specs():
     for name, members, weights in (
-        ("R2f-P1-DualCRCD-FrequencyKNN",[ANCHOR,R2],[4,1]),
+        ("R2f-P1-DualCRCD-FrequencyKNN",["D5-final-cosine-15","E6-rdp4-k3-s75",R2],[8,4,3]),
         ("R6-CRISP-AD-CyclicStereo-Fusion",["D5-final-cosine-15","E6-rdp4-k3-s75",
              "Control-CyclicSpectrum-StereoLocalDensity",R4],[6,3,3,1])):
         yield dict(name=name,members=members,weights=weights,normalization="iqr")
 
 
 def publish(root,report):
-    save(report/"comparison.csv",report_rows(root,sorted(f.stem for f in (report/"configs").glob("*.toml"))))
-    export_diagnostics(root,report)
+    with (report/".crisp-report.lock").open("a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        pending=report/".comparison.csv.pending"
+        save(pending,report_rows(root,sorted(f.stem for f in (report/"configs").glob("*.toml"))))
+        pending.replace(report/"comparison.csv")
+        export_diagnostics(root,report)
 
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report",type=Path)
     parser.add_argument("--workers",type=int,default=5)
-    parser.add_argument("--stage",choices=("context","pairing","structured","generative","routing","fusion"),required=True)
+    parser.add_argument("--stage",choices=("context","pairing","structured","generative","routing","fusion","refinement"),required=True)
     args=parser.parse_args()
     root=Path(os.environ["ACOUSTIC_RUN_ROOT"])/"dcase2026/dev"
     if args.stage=="fusion":
@@ -65,6 +79,6 @@ if __name__=="__main__":
         fusions(root,specs)
     else:
         prefixes={"context":("R0","R1","R2"),"pairing":("R3",),"structured":("R4","R5","P3"),
-                  "generative":("P2",),"routing":("P4",)}[args.stage]
+                  "generative":("P2",),"routing":("P4",),"refinement":("U",)}[args.stage]
         fits(root,configs(args.report,[(n,c) for n,c in variants() if n.startswith(prefixes)]),args.workers)
     publish(root,args.report)

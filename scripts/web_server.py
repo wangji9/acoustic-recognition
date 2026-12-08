@@ -247,7 +247,7 @@ def five_report(filename: Literal["comparison.csv", "metrics-per-machine-and-see
 
 @app.get("/api/lab/density/{filename}")
 def density_report(filename: Literal["comparison.csv", "metrics-per-machine-and-seed.csv", "training-stopping.csv",
-                                     "paired-deltas.csv", "domain-errors.csv", "bad-cases.csv"]):
+                                     "paired-deltas.csv", "domain-errors.csv", "bad-cases.csv", "input-output-audit.csv"]):
     path = DENSITY_REPORT / filename
     if not path.is_file():
         raise HTTPException(status_code=404)

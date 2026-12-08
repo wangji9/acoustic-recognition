@@ -81,4 +81,6 @@ PYTHONPATH="$PWD/src" python scripts/web_server.py --host 0.0.0.0 --port 13003
 
 [DCASE 2026 前五个机器状态范式、基础版与优化实验](docs/dcase2026-five-paradigms.md)。
 
+[DCASE 2026 表征能力、训练工况与错误样本消融](docs/dcase2026-recording-density.md)。
+
 [历史官方 AE、训练监控与声学分析说明](docs/legacy-monitor.md)。

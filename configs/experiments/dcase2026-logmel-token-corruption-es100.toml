@@ -1,0 +1,11 @@
+dataset = "dcase2026"
+experiment = "logmel-token-corruption-es100"
+model = "temporal_corruption"
+feature = "logmel_temporal"
+channels = "stereo_tokens"
+epochs = 100
+early_stop_patience = 12
+early_stop_min_epochs = 25
+early_stop_relative_delta = 0.002
+feature_batch_size = 18
+note = "Apply the same time patch replacement protocol to stereo log-Mel tokens."

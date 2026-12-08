@@ -8,7 +8,7 @@ from ..early_stopping import EarlyStopping
 
 
 class TemporalTokens(nn.Module):
-    def __init__(self, tokens, dimensions, config):
+    def __init__(self, tokens, dimensions, config, output_size=None):
         super().__init__()
         width = config["adapter_width"]
         self.positions = nn.Parameter(torch.randn(tokens, width) * 0.02) if config["position"] else None
@@ -23,7 +23,7 @@ class TemporalTokens(nn.Module):
             layer = nn.TransformerEncoderLayer(width, 4, width * 2, dropout=0.05,
                                                batch_first=True, norm_first=True, activation="gelu")
             self.context = nn.TransformerEncoder(layer, 2, enable_nested_tensor=False)
-        self.output = nn.Linear(width, dimensions)
+        self.output = nn.Linear(width, output_size or dimensions)
         self.convolution = config["context"] == "tcn"
 
     def forward(self, value, mask):

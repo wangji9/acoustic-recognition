@@ -1,0 +1,11 @@
+dataset = "dcase2026"
+experiment = "na-beats-token-corruption-es100"
+model = "temporal_corruption"
+feature = "dcase2026_nabeats_seed0_time24"
+channels = "near"
+epochs = 100
+early_stop_patience = 12
+early_stop_min_epochs = 25
+early_stop_relative_delta = 0.002
+feature_batch_size = 18
+note = "Train on normal clips with local cross-clip time patch replacement."

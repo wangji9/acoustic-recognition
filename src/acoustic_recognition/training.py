@@ -6,7 +6,7 @@ from torch.utils.data import DataLoader
 from .early_stopping import EarlyStopping
 from .models.dense_ae import DenseAE
 from .models.noise_reference import NoiseReferenceAE
-from .models import condition_adapter, masked_band, reference_bank, temporal_bank, temporal_tokens
+from .models import condition_adapter, masked_band, reference_bank, temporal_bank, temporal_corruption, temporal_tokens
 
 
 def fit_model(features, train, validation, config, device, on_epoch=lambda *_: None,
@@ -21,6 +21,9 @@ def fit_model(features, train, validation, config, device, on_epoch=lambda *_: N
                                    on_epoch, on_validate, on_train)
     if config["model"] == "temporal_bank":
         return temporal_bank.fit(features, train, validation, domains, config, device)
+    if config["model"] == "temporal_corruption":
+        return temporal_corruption.fit(features, train, validation, config, device,
+                                       on_epoch, on_validate, on_train)
     if config["model"] == "condition_adapter":
         return condition_adapter.fit(features, train, validation, domains, config, device,
                                      on_epoch, on_validate, on_train)

@@ -19,6 +19,7 @@ from .features import extract, select_channels
 from .progress import Progress, write_json
 from .training import fit_model
 from .validation import holdout
+from .models.reference_bank import MODELS as NORMAL_BANK_MODELS
 
 
 DEFAULTS = {
@@ -27,6 +28,8 @@ DEFAULTS = {
     "epochs": 0, "bottleneck": 16, "learning_rate": 0.001,
     "batch_size": 64, "feature_batch_size": 48, "note": "",
     "reference": "none", "reference_weight": 0.25,
+    "prototypes": 16, "components": 16, "prior_strength": 4,
+    "density_strength": 0.5, "aggregation": "mean",
 }
 
 
@@ -71,6 +74,7 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
             scope = {"machine": section.machine, "section": section.number,
                      "section_index": index, "section_total": len(benchmark)}
             train, val = holdout(section.train, config["validation_fraction"], config["seed"])
+            domains = np.array([wav.name.split("_")[2] for wav in section.train])
             features = section_features(section.train, config, device,
                                         cache / f"{section.key}-train.npy" if cache else None,
                                         progress, "train_features", scope)
@@ -85,8 +89,9 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
                                             total=config["epochs"], unit="epoch"),
                 lambda epoch: progress.emit("train", **scope, current=epoch - 1,
                                             total=config["epochs"], unit="epoch"),
+                domains=domains,
             )
-            if config["model"] == "knn":
+            if config["model"] == "knn" or config["model"] in NORMAL_BANK_MODELS:
                 progress.emit("validate", **scope, current=0, total=len(val), unit="clip")
                 normal_scores = score_clips(features[val], state, config, device)
                 progress.emit("validation_scores", **scope, current=len(val), total=len(val), unit="clip",

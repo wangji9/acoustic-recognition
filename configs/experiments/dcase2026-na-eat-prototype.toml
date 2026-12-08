@@ -1,0 +1,5 @@
+dataset = "dcase2026"
+experiment = "na-eat-prototype"
+model = "prototype"
+feature = "dcase2026_naeat_seed0"
+note = "Independent EAT encoder, same prototype scoring."

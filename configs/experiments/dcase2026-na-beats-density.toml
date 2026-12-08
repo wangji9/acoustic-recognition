@@ -1,0 +1,5 @@
+dataset = "dcase2026"
+experiment = "na-beats-density"
+model = "local_knn"
+feature = "dcase2026_nabeats_seed0"
+note = "Cosine kNN with source and target train-only local radius normalization."

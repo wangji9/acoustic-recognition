@@ -5,10 +5,13 @@ from torch.utils.data import DataLoader
 
 from .models.dense_ae import DenseAE
 from .models.noise_reference import NoiseReferenceAE
+from .models import reference_bank
 
 
 def fit_model(features, train, validation, config, device, on_epoch=lambda *_: None,
-              on_validate=lambda *_: None, on_train=lambda *_: None):
+              on_validate=lambda *_: None, on_train=lambda *_: None, domains=None):
+    if config["model"] in reference_bank.MODELS:
+        return reference_bank.fit(features, train, domains, config)
     is_temporal = config["model"] == "temporal_ae"
     stats_axes = (0, 2) if is_temporal else 0
     normal = features[train]

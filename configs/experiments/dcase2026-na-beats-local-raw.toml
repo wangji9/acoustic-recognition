@@ -1,0 +1,6 @@
+dataset = "dcase2026"
+experiment = "na-beats-local-raw"
+model = "local_knn"
+feature = "dcase2026_nabeats_seed0"
+density_strength = 0
+note = "Cosine kNN with identical settings and no radius scaling."

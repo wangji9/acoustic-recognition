@@ -1,0 +1,6 @@
+dataset = "dcase2026"
+experiment = "na-beats-prototype-32"
+model = "prototype"
+feature = "dcase2026_nabeats_seed0"
+prototypes = 32
+note = "Source prototype count ablation."

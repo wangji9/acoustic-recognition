@@ -1,0 +1,5 @@
+dataset = "dcase2026"
+experiment = "na-beats-prototype"
+model = "prototype"
+feature = "dcase2026_nabeats_seed0"
+note = "L2-normalized NA-BEATs, source spherical-style prototypes plus individual target references."

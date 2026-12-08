@@ -1,0 +1,5 @@
+dataset = "dcase2026"
+experiment = "na-dasheng-prototype"
+model = "prototype"
+feature = "dcase2026_nadasheng_seed0"
+note = "Independent Dasheng encoder, same prototype scoring."

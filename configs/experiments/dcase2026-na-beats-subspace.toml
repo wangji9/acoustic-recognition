@@ -1,0 +1,5 @@
+dataset = "dcase2026"
+experiment = "na-beats-subspace"
+model = "subspace"
+feature = "dcase2026_nabeats_seed0"
+note = "PCA residual over frozen NA-BEATs embeddings."

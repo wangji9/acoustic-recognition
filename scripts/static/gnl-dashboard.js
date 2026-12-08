@@ -1,6 +1,6 @@
 (() => {
   const get = id => document.getElementById(id);
-  const percent = value => Number.isFinite(Number(value)) ? (Number(value)*100).toFixed(2) : "—";
+  const percent = value => value!==null && value!=="" && Number.isFinite(Number(value)) ? (Number(value)*100).toFixed(2) : "—";
   let data;
   const names = {
     "dcase2026-dev":"DCASE 2026 Dev · 目标域", "dcase2026-dev-far":"DCASE 2026 Dev · 远端麦克风",
@@ -57,24 +57,70 @@
   }
 
   let replay;
+  const evalMachines=["ToyDrone","ToothBrush","SewingMachine","Sander","BlowerDustCollector"];
+  const devMachines=["fan","gearboxEmu","bearingEmu","sliderEmu","ToyCarEmu","ToyCar","valveEmu"];
   function renderReplay() {
     if (!replay) return;
-    const split=get("replaySplit").value,query=get("replaySearch").value.toLowerCase();
+    const view=get("replayView").value,query=get("replaySearch").value.toLowerCase();
     const coverage=new Map(replay.coverage.map(r=>[r.method,r]));
-    const scored=new Map(replay[split].map(r=>[r.method,r]));
-    const methods=replay.dev.map(r=>r.method).filter(name=>name.toLowerCase().includes(query));
-    methods.sort((a,b)=>(Number(scored.get(b)?.omega)||0)-(Number(scored.get(a)?.omega)||0));
     const done=replay.coverage.filter(r=>r.complete===r.expected).length;
     const seeds=replay.coverage.reduce((a,r)=>a+r.complete,0);
     const total=replay.coverage.reduce((a,r)=>a+r.expected,0);
     get("replayCoverage").textContent=done+"/"+replay.coverage.length+" 个模型完整 · "+seeds+"/"+total+" 个种子";
-    get("replayDownload").href="/api/lab/official-replay/all-methods-"+split+".csv";
-    table("replayTable",["方法","有效种子","源域 AUC %","目标域 AUC %","pAUC %","Ω %","状态"],methods.map(method=>{
-      const r=scored.get(method),state=coverage.get(method);
-      const status=split==="dev"?"已归档":state?.complete===state?.expected?"完整":
-        state?.issues.length ? "待复验 · "+state.issues[0].status : "排队 / 运行中";
-      return [method,r?.seeds||0,...["auc_source","auc_target","pauc","omega"].map(k=>percent(r?.[k])),status];
-    }));
+    get("replayDownload").href="/api/lab/official-replay/leaderboard-"+view+".csv";
+    get("replayTex").href="/api/lab/official-replay/leaderboard-"+view+".tex";
+    const fields={
+      auc:[["auc","AUC"],["pauc","pAUC"]],
+      domains:[["auc_source","源域 AUC"],["auc_target","目标域 AUC"],["pauc","合并 pAUC"]],
+      threshold:[["f1","F1"],["recall","召回率"],["precision","精确率"]]
+    }[view];
+    const splits=view==="threshold"?[["Eval",evalMachines]]:[["Eval",evalMachines],["Dev",devMachines]];
+    const grid=document.createElement("table"),head=grid.createTHead();
+    const group=head.insertRow(),machineRow=head.insertRow(),metric=head.insertRow();
+    function th(row,text,colspan=1,rowspan=1,kind="") {
+      const cell=document.createElement("th");
+      cell.textContent=text;cell.colSpan=colspan;cell.rowSpan=rowspan;
+      cell.className=kind;row.append(cell);
+    }
+    th(group,"模型 / Submission Code",1,3,"replay-model");
+    th(group,"Eval 种子",1,3);
+    for(const [split,machines] of splits){
+      th(group,split==="Eval"?"Evaluation Dataset · 官方 Eval":"Development Dataset · Dev",
+        1+machines.length*fields.length,1,"replay-"+split.toLowerCase());
+      th(machineRow,"Ω",1,2);
+      for(const machine of machines){
+        th(machineRow,machine,fields.length);
+        for(const [,label] of fields)th(metric,label);
+      }
+    }
+    const body=grid.createTBody();
+    const ranked=replay.leaderboard.filter(row=>row.method.toLowerCase().includes(query));
+    const bestOmega=Object.fromEntries(splits.map(([split])=>[split,
+      Math.max(...replay.leaderboard.filter(r=>r[split]?.seeds===r.expected).map(r=>r[split].omega))]));
+    for (const row of ranked) {
+      const tr=body.insertRow(),state=coverage.get(row.method);
+      const label=tr.insertCell();label.className="replay-model";label.textContent=row.method;
+      const seed=tr.insertCell();
+      seed.textContent=(row.Eval?.seeds||0)+"/"+row.expected;
+      if(state?.issues.length) seed.title=state.issues.map(i=>i.seed+" · "+i.status+" "+i.error).join("\n");
+      for (const [split,machines] of splits){
+        const data=row[split];
+        const omega=tr.insertCell();omega.textContent=percent(data?.omega);
+        if(data?.seeds===row.expected&&data?.omega===bestOmega[split])omega.className="replay-best";
+        omega.title=data?.omega_sd==null?"":"种子标准差 "+percent(data.omega_sd)+"%";
+        for(const machine of machines){
+          for(const [key] of fields){
+            tr.insertCell().textContent=percent(data?.machines[machine]?.[key]);
+          }
+        }
+      }
+    }
+    get("replayTable").replaceChildren(grid);
+    get("replayNote").textContent={
+      auc:"单位为 %。单机型 AUC 是源域与目标域 AUC 的调和均值。Ω 每个划分分别计算。",
+      domains:"单位为 %。每个域 AUC 使用该域正常录音和全部异常录音，pAUC 使用两域合并的测试集。",
+      threshold:"单位为 %。F1、召回率和精确率使用各模型正常验证分数的 P95 阈值。"
+    }[view];
   }
 
   async function refreshReplay() {
@@ -105,7 +151,7 @@
     }
   }
   for (const id of ["gnlDataset","gnlBudget","gnlPolicy"]) get(id).onchange=renderTransfer;
-  get("replaySplit").onchange=renderReplay;
+  get("replayView").onchange=renderReplay;
   get("replaySearch").oninput=renderReplay;
   refresh();
   refreshReplay();

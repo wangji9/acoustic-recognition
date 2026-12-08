@@ -182,17 +182,18 @@ def official_replay():
         elif r["status"] not in ("queued","running"):
             entry["issues"].append({"seed":r["seed"],"status":r["status"],"error":r["error"]})
     return {"coverage":list(groups.values()),
-            "dev":list(lab_data.read_csv(OFFICIAL_REPLAY/"all-methods-dev.csv")),
-            "eval":list(lab_data.read_csv(OFFICIAL_REPLAY/"all-methods-eval.csv"))}
+            "leaderboard":lab_data.read_json(OFFICIAL_REPLAY/"leaderboard.json",[])}
 
 
 @app.get("/api/lab/official-replay/{filename}")
 def official_replay_export(filename: Literal["all-methods-dev.csv","all-methods-eval.csv",
-                                             "all-methods-eval-per-machine.csv","all-methods-eval-coverage.csv"]):
+                                             "all-methods-eval-per-machine.csv","all-methods-eval-coverage.csv",
+                                             "leaderboard-auc.csv","leaderboard-domains.csv","leaderboard-threshold.csv",
+                                             "leaderboard-auc.tex","leaderboard-domains.tex","leaderboard-threshold.tex"]):
     path=OFFICIAL_REPLAY/filename
     if not path.is_file():
         raise HTTPException(404)
-    return FileResponse(path,media_type="text/csv",filename=filename)
+    return FileResponse(path,media_type="text/csv" if filename.endswith(".csv") else "application/x-tex",filename=filename)
 
 
 @app.get("/api/lab/dev-spectra")

@@ -7,20 +7,23 @@ from functools import lru_cache
 import json
 import os
 from pathlib import Path
-from statistics import mean, stdev
+from statistics import harmonic_mean, mean, stdev
 import subprocess
 import sys
+import numpy as np
 
 from acoustic_recognition.benchmark_data import labels_from_names, sections
 from acoustic_recognition.evaluation import metrics_for_section, summarize
 from acoustic_recognition.fusion import run_fusion
-from lab_data import read_csv, read_json
+from lab_data import normal_reference_scores, read_csv, read_json
 from report_six_directions import save
 
 
 CLASSICAL={"knn","prototype","local_knn","domain_knn","gaussian","gmm","subspace","operating_state"}
 PROVENANCE={"split","pid","id","stage","status","note","keep_checkpoints","device","torch","data_root",
             "error","epochs"}
+EVAL_MACHINES=("ToyDrone","ToothBrush","SewingMachine","Sander","BlowerDustCollector")
+DEV_MACHINES=("fan","gearboxEmu","bearingEmu","sliderEmu","ToyCarEmu","ToyCar","valveEmu")
 
 
 def trials(root,complete=True):
@@ -123,7 +126,122 @@ def evaluate_saved(path):
         rows[key[0]].append(dict(domain=domain,label=label,score=float(row["score"])))
     if seen!=set(expected):
         return []
-    return [dict(machine=k,**metrics_for_section(v,"dcase")) for k,v in sorted(rows.items())]
+    normals=defaultdict(list)
+    for row in normal_reference_scores(path):
+        normals[row["machine"]].append(float(row["score"]))
+    output=[]
+    for machine,values in sorted(rows.items()):
+        scores=metrics_for_section(values,"dcase")
+        decision=dict(f1="",recall="",precision="",threshold="")
+        if normals[machine]:
+            threshold=float(np.quantile(normals[machine],.95))
+            label=np.array([v["label"]==1 for v in values])
+            predicted=np.array([v["score"]>threshold for v in values])
+            tp=int((label&predicted).sum())
+            n_positive=int(label.sum())
+            n_predicted=int(predicted.sum())
+            decision=dict(threshold=threshold,recall=tp/n_positive,precision=tp/max(1,n_predicted),
+                          f1=2*tp/(n_positive+n_predicted))
+        output.append(dict(machine=machine,**scores,**decision))
+    return output
+
+
+def joined_leaderboard(output,scores,expected):
+    variants=[]
+    for name,splits in sorted(scores.items()):
+        entry={"method":name}
+        for split,records in splits.items():
+            lists=defaultdict(lambda:defaultdict(list))
+            for rows in records:
+                for r in rows:
+                    auc=harmonic_mean(float(r[k]) for k in ("auc_source","auc_target"))
+                    lists[r["machine"]]["auc"].append(auc)
+                    for k in ("auc_source","auc_target","pauc","f1","recall","precision"):
+                        value=r.get(k,"")
+                        if value!="":
+                            lists[r["machine"]][k].append(float(value))
+            omega=[summarize([{k:float(r[k]) for k in ("auc_source","auc_target","pauc")} for r in rows])["omega"]
+                   for rows in records]
+            entry[split]={"seeds":len(records),"omega":mean(omega),"omega_sd":stdev(omega) if len(omega)>1 else None,
+                          "machines":{m:{k:mean(col) for k,col in row.items()} for m,row in lists.items()}}
+        entry["expected"]=expected[name]
+        variants.append(entry)
+    variants.sort(key=lambda row:row.get("Eval",{}).get("omega",-1),reverse=True)
+    pending=output/".leaderboard.json.pending"
+    pending.write_text(json.dumps(variants,ensure_ascii=False),encoding="utf-8")
+    pending.replace(output/"leaderboard.json")
+    for view,fields in (("auc",("auc","pauc")),("domains",("auc_source","auc_target","pauc")),
+                        ("threshold",("f1","recall","precision"))):
+        columns=[]
+        for entry in variants:
+            row={"Model":entry["method"]}
+            for split,machines in (("Eval",EVAL_MACHINES),("Dev",DEV_MACHINES)):
+                if view=="threshold" and split=="Dev":
+                    continue
+                block=entry.get(split,{})
+                row[f"{split} seeds"]=block.get("seeds",0)
+                row[f"{split} Omega (%)"]=100*block["omega"] if "omega" in block else ""
+                for machine in machines:
+                    for key in fields:
+                        val=block.get("machines",{}).get(machine,{}).get(key)
+                        row[f"{split} {machine} {key} (%)"]=round(100*val,6) if val is not None else ""
+            columns.append(row)
+        temp=output/(f".leaderboard-{view}.pending")
+        save(temp,columns)
+        temp.replace(output/f"leaderboard-{view}.csv")
+        latex_leaderboard(output,variants,view,fields)
+
+
+def latex_leaderboard(output,rows,view,fields):
+    """Export a landscape booktabs longtable for the complete running comparison."""
+    descriptions={"auc":"AUC and pAUC","domains":"Domain AUC and pooled pAUC",
+                  "threshold":"F1, recall and precision at normal-validation P95"}
+    abbrev={"auc":"AUC","pauc":"pAUC","auc_source":"AUC S","auc_target":"AUC T",
+            "f1":"F1","recall":"Rec.","precision":"Prec."}
+    splits=[("Eval",EVAL_MACHINES)]
+    if view!="threshold":
+        splits.append(("Dev",DEV_MACHINES))
+    columns=[]
+    top=["Model","Eval seeds"]
+    middle=["",""]
+    bottom=["",""]
+    rules=[]
+    pos=3
+    for split,machines in splits:
+        count=1+len(machines)*len(fields)
+        top.append(r"\multicolumn{"+str(count)+r"}{c}{"+split+"}")
+        rules.append(r"\cmidrule(lr){"+f"{pos}-{pos+count-1}"+"}")
+        middle.append(r"$\Omega$")
+        bottom.append("")
+        columns.append((split,None,"omega"))
+        for machine in machines:
+            middle.append(r"\multicolumn{"+str(len(fields))+r"}{c}{"+machine+"}")
+            for field in fields:
+                columns.append((split,machine,field))
+                bottom.append(abbrev[field])
+        pos+=count
+    nl=r" \\"
+    def line(items):
+        return " & ".join(items)+nl
+    preamble=[r"\begin{landscape}",r"\scriptsize",r"\setlength{\tabcolsep}{2pt}",
+              r"\begin{longtable}{@{}p{4.1cm}c"+"r"*len(columns)+r"@{}}",
+              r"\caption{DCASE 2026 Task 2. "+descriptions[view]+r" (\%).}"+nl,
+              r"\toprule",line(top),"".join(rules),line(middle),line(bottom),r"\midrule",r"\endfirsthead",
+              r"\toprule",line(top),"".join(rules),line(middle),line(bottom),r"\midrule",r"\endhead",
+              r"\bottomrule",r"\endlastfoot"]
+    def escape(name):
+        return name.replace("_",r"\_").replace("&",r"\&").replace("%",r"\%")
+    lines=[]
+    for row in rows:
+        values=[escape(row["method"]),str(row.get("Eval",{}).get("seeds",0))+"/"+str(row["expected"])]
+        for split,machine,field in columns:
+            block=row.get(split,{})
+            val=block.get(field) if machine is None else block.get("machines",{}).get(machine,{}).get(field)
+            values.append("--" if val is None else f"{100*val:.2f}")
+        lines.append(line(values))
+    temp=output/f".leaderboard-{view}.tex.pending"
+    temp.write_text("\n".join(preamble+lines+[r"\end{longtable}",r"\end{landscape}"])+"\n",encoding="utf-8")
+    temp.replace(output/f"leaderboard-{view}.tex")
 
 
 def publish(root,output):
@@ -138,15 +256,20 @@ def export(root,output):
     status=trials(root/"eval",False)
     comparison,detail,coverage=[],[],[]
     per_method=defaultdict(list)
+    leaderboard=defaultdict(lambda:defaultdict(list))
+    expected_seeds=defaultdict(int)
     for (name,seed),path in dev.items():
         used=ev.get((name,seed))
         exact=available(dev,ev,(name,seed))
         summary=read_json(path/"summary.json")
         per_method[name,"Dev"].append(summary)
+        leaderboard[name]["Dev"].append(list(read_csv(path/"metrics.csv")))
+        expected_seeds[name]+=1
         got=evaluate_saved(used) if exact else []
         if got:
             measured=summarize(got)
             per_method[name,"Eval"].append(measured)
+            leaderboard[name]["Eval"].append(got)
             detail.extend(dict(method=name,seed=seed,run=used.name,**row) for row in got)
             stage,error="complete",""
         else:
@@ -173,6 +296,7 @@ def export(root,output):
             temp=output/(filename+".pending")
             save(temp,rows)
             temp.replace(output/filename)
+    joined_leaderboard(output,leaderboard,expected_seeds)
     print(f"Official coverage {len({r['method'] for r in coverage if r['status']=='complete'})} methods, "
           f"{sum(r['status']=='complete' for r in coverage)}/{len(coverage)} seed rows",flush=True)
 

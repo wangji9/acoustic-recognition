@@ -9,7 +9,7 @@
   <script src="/lab-ui/lab.js?v=18" defer></script>
   <script src="/lab-ui/dev-iterations.js?v=5" defer></script>
   <link rel="stylesheet" href="/lab-ui/dev-iterations.css">
-  <script src="/lab-ui/gnl-dashboard.js" defer></script>
+  <script src="/lab-ui/gnl-dashboard.js?v=3" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -121,13 +121,16 @@
     </section>
     <section id="official-replay" class="panel paper">
       <div class="panel-head"><h2>全模型 Dev 与官方 Eval 复测</h2><strong id="replayCoverage"></strong></div>
-      <div class="filters"><label>数据划分 <select id="replaySplit"><option value="eval">官方 Eval</option><option value="dev">Dev</option></select></label>
+      <div class="filters"><label>指标视图 <select id="replayView"><option value="auc">榜单 AUC / pAUC</option><option value="domains">分域 AUC</option><option value="threshold">Eval F1 / 召回率 / 精确率</option></select></label>
         <label>方法 <input id="replaySearch" type="search" placeholder="按模型名称筛选"></label>
-        <a id="replayDownload" class="button" href="/api/lab/official-replay/all-methods-eval.csv">当前表格 CSV</a>
+        <a id="replayDownload" class="button" href="/api/lab/official-replay/leaderboard-auc.csv">当前视图 CSV</a>
+        <a id="replayTex" class="button" href="/api/lab/official-replay/leaderboard-auc.tex">LaTeX</a>
+        <a class="button" href="/api/lab/official-replay/all-methods-dev.csv">Dev CSV</a>
+        <a class="button" href="/api/lab/official-replay/all-methods-eval.csv">Eval CSV</a>
         <a class="button" href="/api/lab/official-replay/all-methods-eval-per-machine.csv">Eval 逐机型 CSV</a>
         <a class="button" href="/api/lab/official-replay/all-methods-eval-coverage.csv">逐种子复测状态</a>
       </div>
-      <div id="replayTable" class="scroll" style="max-height:34rem"></div>
+      <div id="replayTable" class="scroll"></div><p id="replayNote" class="muted"></p>
     </section>
     <section id="paper" class="panel paper">
       <div class="panel-head"><div><h2>论文对比表</h2><p class="muted">跨种子均值 ± 样本标准差，单位为 %</p></div>

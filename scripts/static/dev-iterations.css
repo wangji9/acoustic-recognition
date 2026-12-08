@@ -20,4 +20,13 @@
 #specTrace svg{display:block;width:100%;max-height:16rem;font:13px sans-serif;fill:#27404c}
 #diagRun{max-width:min(32rem,76vw)}
 #diagOutput img{display:block;max-width:100%;width:100%;height:auto}
+#replayTable{max-height:37rem;overflow:auto}
+#replayTable table{border-collapse:separate;border-spacing:0;min-width:100%;width:max-content;font-variant-numeric:tabular-nums;border-block:2px solid #162431;background:#fff}
+#replayTable th,#replayTable td{padding:.37rem .5rem;white-space:nowrap}
+#replayTable td{text-align:right}
+#replayTable thead th{background:#fff;text-align:center}
+#replayTable thead tr:last-child th,#replayTable thead th[rowspan="2"],#replayTable thead th[rowspan="3"]{border-bottom:1px solid #162431}
+#replayTable .replay-eval,#replayTable .replay-dev{border-bottom:1px solid #8e99a5}
+#replayTable .replay-model{position:sticky;left:0;text-align:left;background:#fff;z-index:1}
+#replayTable .replay-best{font-weight:700}
 @media(max-width:850px){.iter-layout{grid-template-columns:minmax(0,1fr)}.iter-layout aside{border:0;padding:0}}

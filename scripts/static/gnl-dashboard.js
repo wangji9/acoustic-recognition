@@ -56,6 +56,36 @@
       data.splits.map(r=>[r.split,r.machine,r.source_train,r.target_train,r.test_normal,r.test_anomaly]));
   }
 
+  let replay;
+  function renderReplay() {
+    if (!replay) return;
+    const split=get("replaySplit").value,query=get("replaySearch").value.toLowerCase();
+    const coverage=new Map(replay.coverage.map(r=>[r.method,r]));
+    const scored=new Map(replay[split].map(r=>[r.method,r]));
+    const methods=replay.dev.map(r=>r.method).filter(name=>name.toLowerCase().includes(query));
+    methods.sort((a,b)=>(Number(scored.get(b)?.omega)||0)-(Number(scored.get(a)?.omega)||0));
+    const done=replay.coverage.filter(r=>r.complete===r.expected).length;
+    const seeds=replay.coverage.reduce((a,r)=>a+r.complete,0);
+    const total=replay.coverage.reduce((a,r)=>a+r.expected,0);
+    get("replayCoverage").textContent=done+"/"+replay.coverage.length+" 个模型完整 · "+seeds+"/"+total+" 个种子";
+    get("replayDownload").href="/api/lab/official-replay/all-methods-"+split+".csv";
+    table("replayTable",["方法","有效种子","源域 AUC %","目标域 AUC %","pAUC %","Ω %","状态"],methods.map(method=>{
+      const r=scored.get(method),state=coverage.get(method);
+      const status=split==="dev"?"已归档":state?.complete===state?.expected?"完整":
+        state?.issues.length ? "待复验 · "+state.issues[0].status : "排队 / 运行中";
+      return [method,r?.seeds||0,...["auc_source","auc_target","pauc","omega"].map(k=>percent(r?.[k])),status];
+    }));
+  }
+
+  async function refreshReplay() {
+    try {
+      const response=await fetch("/api/lab/official-replay");
+      if(response.ok){replay=await response.json();renderReplay();}
+    } finally {
+      setTimeout(refreshReplay,30000);
+    }
+  }
+
   async function refresh() {
     try {
       const response=await fetch("/api/lab/gnl");
@@ -75,5 +105,8 @@
     }
   }
   for (const id of ["gnlDataset","gnlBudget","gnlPolicy"]) get(id).onchange=renderTransfer;
+  get("replaySplit").onchange=renderReplay;
+  get("replaySearch").oninput=renderReplay;
   refresh();
+  refreshReplay();
 })();

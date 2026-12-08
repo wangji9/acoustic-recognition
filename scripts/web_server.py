@@ -47,6 +47,7 @@ FIVE_REPORT = RESEARCH_RUNS.parent / "reports/aaai-five-paradigms"
 DENSITY_REPORT = RESEARCH_RUNS.parent / "reports/aaai-recording-density"
 DEV_PARADIGMS = RESEARCH_RUNS.parent / "reports/aaai-dev-paradigms"
 GNL_REPORT = RESEARCH_RUNS.parent / "reports/aaai-gnl"
+OFFICIAL_REPLAY = RESEARCH_RUNS.parent / "reports/aaai-official-replay"
 
 for d in (WORK, DATASETS_ART, EXP_ART, SOTA_ART, LOGS_DIR):
     d.mkdir(parents=True, exist_ok=True)
@@ -164,6 +165,31 @@ def gnl_export(filename: Literal["transfer-summary.csv","transfer-domains.csv","
                                 "official-dataset-split.csv","official-fusion-summary.csv","official-fusion-per-machine.csv",
                                 "official-fusion-seeds.csv","official-gnl-scores.csv","official-gnl-per-machine.csv"]):
     path=GNL_REPORT/filename
+    if not path.is_file():
+        raise HTTPException(404)
+    return FileResponse(path,media_type="text/csv",filename=filename)
+
+
+@app.get("/api/lab/official-replay")
+def official_replay():
+    rows=list(lab_data.read_csv(OFFICIAL_REPLAY/"all-methods-eval-coverage.csv"))
+    groups={}
+    for r in rows:
+        entry=groups.setdefault(r["method"],{"method":r["method"],"expected":0,"complete":0,"issues":[]})
+        entry["expected"]+=1
+        if r["status"]=="complete":
+            entry["complete"]+=1
+        elif r["status"] not in ("queued","running"):
+            entry["issues"].append({"seed":r["seed"],"status":r["status"],"error":r["error"]})
+    return {"coverage":list(groups.values()),
+            "dev":list(lab_data.read_csv(OFFICIAL_REPLAY/"all-methods-dev.csv")),
+            "eval":list(lab_data.read_csv(OFFICIAL_REPLAY/"all-methods-eval.csv"))}
+
+
+@app.get("/api/lab/official-replay/{filename}")
+def official_replay_export(filename: Literal["all-methods-dev.csv","all-methods-eval.csv",
+                                             "all-methods-eval-per-machine.csv","all-methods-eval-coverage.csv"]):
+    path=OFFICIAL_REPLAY/filename
     if not path.is_file():
         raise HTTPException(404)
     return FileResponse(path,media_type="text/csv",filename=filename)

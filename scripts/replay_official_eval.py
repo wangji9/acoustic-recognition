@@ -166,7 +166,9 @@ def export(root,output):
             row[k+"_sd"]=stdev(values) if len(values)>1 else ""
         comparison.append(row)
     for filename,rows in (("all-methods-comparison.csv",comparison),("all-methods-eval-per-machine.csv",detail),
-                          ("all-methods-eval-coverage.csv",coverage)):
+                          ("all-methods-eval-coverage.csv",coverage),
+                          ("all-methods-dev.csv",[r for r in comparison if r["split"]=="Dev"]),
+                          ("all-methods-eval.csv",[r for r in comparison if r["split"]=="Eval"])):
         if rows:
             temp=output/(filename+".pending")
             save(temp,rows)

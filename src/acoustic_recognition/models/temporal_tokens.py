@@ -58,6 +58,9 @@ def fit(features, train, validation, config, device, on_epoch, on_validate, on_t
     train_data, val_data = (data[train] - mean) / scale, (data[validation] - mean) / scale
     model = TemporalTokens(*data.shape[1:], config).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=config["learning_rate"])
+    scheduler = (torch.optim.lr_scheduler.CosineAnnealingLR(
+        optimizer, T_max=config["epochs"], eta_min=config["learning_rate"] * 0.02)
+        if config.get("cosine_schedule") else None)
     stopping = EarlyStopping(config)
     history, best = [], float("inf")
     state = {"mean": mean.cpu(), "scale": scale.cpu()}
@@ -89,6 +92,8 @@ def fit(features, train, validation, config, device, on_epoch, on_validate, on_t
                          weights={key: value.detach().to("cpu", copy=True) for key, value in model.state_dict().items()})
         if stopping.reached(epoch, val_loss):
             break
+        if scheduler is not None:
+            scheduler.step()
     return state, history
 
 

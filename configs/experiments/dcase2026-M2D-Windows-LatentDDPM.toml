@@ -1,0 +1,15 @@
+dataset = "dcase2026"
+experiment = "M2D-Windows-LatentDDPM"
+model = "token_diffusion"
+feature = "m2d_segments"
+channels = "near"
+epochs = 120
+early_stop_patience = 20
+early_stop_min_epochs = 30
+early_stop_relative_delta = 0.002
+batch_size = 96
+adapter_width = 96
+learning_rate = 0.001
+aggregation = "top_quarter"
+feature_batch_size = 8
+note = "Fit the same multi-noise-scale DDPM to M2D audio windows."

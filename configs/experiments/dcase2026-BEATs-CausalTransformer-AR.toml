@@ -1,0 +1,15 @@
+dataset = "dcase2026"
+experiment = "BEATs-CausalTransformer-AR"
+model = "causal_tokens"
+feature = "beats_segments"
+channels = "near"
+epochs = 120
+early_stop_patience = 20
+early_stop_min_epochs = 30
+early_stop_relative_delta = 0.002
+batch_size = 96
+adapter_width = 96
+learning_rate = 0.001
+aggregation = "top_quarter"
+feature_batch_size = 6
+note = "Causal residual prediction of each independent near BEATs window."

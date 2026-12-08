@@ -1,0 +1,17 @@
+dataset = "dcase2026"
+experiment = "EAT-MaskedWindow-NoPosition-SSL"
+model = "temporal_tokens"
+feature = "eat_segments"
+channels = "near"
+epochs = 120
+early_stop_patience = 20
+early_stop_min_epochs = 30
+early_stop_relative_delta = 0.002
+batch_size = 96
+adapter_width = 96
+learning_rate = 0.001
+aggregation = "top_quarter"
+cosine_schedule = true
+position = false
+feature_batch_size = 6
+note = "Ablation of position codes with the same EAT patches, mask and training budget."

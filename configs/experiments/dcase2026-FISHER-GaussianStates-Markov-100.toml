@@ -1,0 +1,10 @@
+dataset = "dcase2026"
+experiment = "FISHER-GaussianStates-Markov-100"
+model = "switching_tokens"
+feature = "fisher_segments"
+channels = "near"
+operating_states = 8
+components = 24
+transition_weight = 1
+feature_batch_size = 8
+note = "Normal Gaussian operating regimes with a first-order transition likelihood control."

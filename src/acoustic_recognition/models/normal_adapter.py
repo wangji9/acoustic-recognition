@@ -61,6 +61,9 @@ def fit(features, train, validation, domains, config, device, on_epoch, on_valid
     target = torch.as_tensor(domains == "target", device=device)
     model = NormalAdapter(data.shape[-1], config).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=config["learning_rate"])
+    scheduler = (torch.optim.lr_scheduler.CosineAnnealingLR(
+        optimizer, T_max=config["epochs"], eta_min=config["learning_rate"] * 0.02)
+        if config.get("cosine_schedule") else None)
     stopping = EarlyStopping(config)
     train_data, heldout = data[train], data[validation]
     train_target, val_target = target[train], target[validation]
@@ -82,7 +85,8 @@ def fit(features, train, validation, domains, config, device, on_epoch, on_valid
         with torch.no_grad():
             generator.manual_seed(config["seed"])
             value = objective(model, heldout, val_target, config, generator).item()
-        row = {"epoch": epoch, "train_loss": total.item() / len(train), "validation_loss": value}
+        row = {"epoch": epoch, "train_loss": total.item() / len(train), "validation_loss": value,
+               "learning_rate": optimizer.param_groups[0]["lr"]}
         history.append(row)
         on_epoch(row)
         if value < best:
@@ -91,6 +95,8 @@ def fit(features, train, validation, domains, config, device, on_epoch, on_valid
                                                       for key, val in model.state_dict().items()}}
         if stopping.reached(epoch, value):
             break
+        if scheduler is not None:
+            scheduler.step()
     model.load_state_dict(state["weights"])
     with torch.inference_mode():
         adapted = model(data).cpu().numpy()

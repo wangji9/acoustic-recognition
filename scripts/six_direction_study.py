@@ -17,7 +17,7 @@ DIRECTIONS = {
     "D2": ("D2-", "E4-", "E5-"),
     "D3": ("D3-", "E1-", "E2-", "E3-"),
     "D4": ("D4-", "E6-", "na-beats-patch-bank-level"),
-    "D5": ("D5-", "na-beats-condition-adapter-es100", "na-beats-masked-context-es100"),
+    "D5": ("D5-final-", "na-beats-condition-adapter-es100", "na-beats-masked-context-es100"),
     "D6": ("E7-",),
 }
 
@@ -101,7 +101,7 @@ def freeze(root, report):
     directions = {label: select(methods, patterns) for label, patterns in DIRECTIONS.items()}
     fusion = next(candidate for candidate in fusion_grid if candidate["name"] == numbered["E7"])
     controls = ["na-beats-condition-adapter-es100", "na-beats-masked-context-es100",
-                select(methods, ("D5-",)), select(methods, ("D2-noise-gate-",)),
+                select(methods, ("D5-final-",)), select(methods, ("D2-noise-gate-",)),
                 select(methods, ("D2-spectral-subtraction", "D2-wiener", "D2-beamforming")),
                 select(methods, ("D3-",))]
     selected = dict.fromkeys([*(numbered[f"E{i}"] for i in range(1, 7)), *directions.values(),
@@ -126,17 +126,29 @@ def freeze(root, report):
     print(json.dumps({"numbered": numbered, "directions": directions}, indent=2))
 
 
+def freeze_base(root, report):
+    methods = completed(root)
+    ids = ("E1", "E2", "E3", "E5", "E6")
+    numbers = {number: select(methods, (number + "-",)) for number in ids}
+    content = f"seeds = {list(SEEDS)}\nfusion = []\n\n[eval]\ngroups = {json.dumps([list(numbers.values())])}\n"
+    (report / "frozen-eval-base.toml").write_text(content)
+    (report / "selected-base.json").write_text(json.dumps(numbers, indent=2) + "\n")
+    print(json.dumps(numbers, indent=2))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=("fusion", "freeze"))
+    parser.add_argument("stage", choices=("fusion", "freeze", "freeze-base"))
     parser.add_argument("report", type=Path)
     args = parser.parse_args()
     args.report.mkdir(parents=True, exist_ok=True)
     root = Path(os.environ["ACOUSTIC_RUN_ROOT"]) / "dcase2026" / "dev"
     if args.stage == "fusion":
         run_fusion_grid(root, args.report)
-    else:
+    elif args.stage == "freeze":
         freeze(root, args.report)
+    else:
+        freeze_base(root, args.report)
 
 
 if __name__ == "__main__":

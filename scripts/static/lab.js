@@ -40,6 +40,7 @@ let followActive = true;
 let followCurve = true;
 let runSamples = [], scoreDistribution = null, scoreRequest = "";
 let generation = 0;
+let visibleRunSignature = "";
 
 async function json(url) {
   const response = await fetch(url, {cache: "no-store"});
@@ -130,6 +131,9 @@ function runList() {
       run.seed, protocols[run.protocol], run.progress?.machine, run.key].join(" ");
     return description.toLowerCase().includes(query);
   });
+  const signature = JSON.stringify([selected, visible.map(run => [run.key, run.status])]);
+  if (signature === visibleRunSignature) return;
+  visibleRunSignature = signature;
   const container = byId("runList");
   const scroll = container.scrollTop;
   container.replaceChildren();
@@ -138,7 +142,7 @@ function runList() {
     const button = make("button", null, "run");
     button.type = "button";
     button.setAttribute("aria-pressed", String(run.key === selected));
-    button.title = run.key;
+    button.title = (names[run.experiment] || run.experiment) + " · " + run.key;
     const title = make("div", names[run.experiment] || run.experiment, "run-name");
     const subtitle = make("div", null, "run-sub");
     subtitle.append(make("span", [datasetNames[run.dataset], run.split, run.seed == null ? "" : "s" + run.seed]

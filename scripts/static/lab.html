@@ -6,7 +6,7 @@
   <title>DCASE 声学实验台</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/lab-ui/lab.css?v=5">
-  <script src="/lab-ui/lab.js?v=13" defer></script>
+  <script src="/lab-ui/lab.js?v=14" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -77,13 +77,18 @@
         <label>数据集<select id="dataset"><option value="dcase2026">DCASE 2026</option><option value="dcase2025">DCASE 2025</option><option value="mimii_due">MIMII-DUE</option></select></label>
         <label>划分<select id="split"><option value="dev">开发集</option><option value="eval">独立评估集</option></select></label>
         <label>指标<select id="metric"><option value="omega">Ω · 调和均值</option><option value="auc_source">Source AUC</option><option value="auc_target">Target AUC</option><option value="pauc">pAUC @ 0.1</option></select></label>
-        <label id="paperStudyFilter">实验范围<select id="paperStudy"><option value="all">全部方法</option><option value="numbered">E0–E7</option></select></label>
+        <label id="paperStudyFilter">实验范围<select id="paperStudy"><option value="all">全部方法</option><option value="numbered">E0–E7</option><option value="temporal">时序范式</option></select></label>
       </div>
       <div id="paperTable" class="scroll"></div>
       <div id="numberedReports" class="actions" hidden>
         <a class="button" href="/api/lab/numbered/numbered-and-direction-metrics.csv">完整指标</a>
         <a class="button" href="/api/lab/numbered/metrics-per-machine-and-seed.csv">逐机型与种子</a>
         <a class="button" href="/api/lab/numbered/selected-training-convergence.csv">训练轮次</a>
+      </div>
+      <div id="temporalReports" class="actions" hidden>
+        <a class="button" href="/api/lab/temporal/comparison.csv">完整指标</a>
+        <a class="button" href="/api/lab/temporal/metrics-per-machine-and-seed.csv">逐机型与种子</a>
+        <a class="button" href="/api/lab/temporal/training-stopping.csv">训练轮次</a>
       </div>
       <p class="footnote">† 历史 ResNet 使用开发集和评估集机型的正常样本共同训练。粗体标示独立机型协议组内的最高均值。</p>
       <p class="footnote">时间为该划分单次端到端运行的平均秒数，受特征缓存影响。融合时间按各分支与融合步骤相加。历史计时缺失时显示 —。</p>

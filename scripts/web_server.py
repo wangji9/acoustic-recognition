@@ -39,6 +39,7 @@ RUNNER_LOG = LOGS_DIR / "train-runner.log"
 STATIC_DIR = SCRIPTS_DIR / "static"
 GPU_HISTORY = Path(os.getenv("ACOUSTIC_GPU_HISTORY", RESEARCH_RUNS.parent / "logs/gpu"))
 NUMBERED_REPORT = RESEARCH_RUNS.parent / "reports/aaai-six-directions"
+TEMPORAL_REPORT = RESEARCH_RUNS.parent / "reports/aaai-temporal-paradigms"
 
 for d in (WORK, DATASETS_ART, EXP_ART, SOTA_ART, LOGS_DIR):
     d.mkdir(parents=True, exist_ok=True)
@@ -172,7 +173,7 @@ def lab_domain_export(key: str):
 @app.get("/api/lab/table")
 def lab_table(dataset: Literal["dcase2026", "dcase2025", "mimii_due"] = "dcase2026",
               split: Literal["dev", "eval"] = "dev", metric: str = "omega", format: str = "json",
-              study: Literal["all", "numbered"] = "all"):
+              study: Literal["all", "numbered", "temporal"] = "all"):
     if metric not in lab_data.METRICS:
         raise HTTPException(status_code=422, detail="Unknown metric")
     table = lab_data.paper_rows(lab_items(), dataset, split, metric)
@@ -187,6 +188,11 @@ def lab_table(dataset: Literal["dcase2026", "dcase2025", "mimii_due"] = "dcase20
                 row["method"] = f'{number} / {row["method"]}'
         table["rows"] = rows
         table["report_ready"] = (NUMBERED_REPORT / "numbered-and-direction-metrics.csv").is_file()
+    if study == "temporal" and dataset == "dcase2026":
+        manifest = TEMPORAL_REPORT / "comparison.csv"
+        methods = {row["method"] for row in lab_data.read_csv(manifest) if row["split"] == split}
+        table["rows"] = [row for row in table["rows"] if row["method"] in methods]
+        table["report_ready"] = manifest.is_file()
     if format in ("csv", "tex"):
         body = lab_data.table_csv(table) if format == "csv" else lab_data.table_latex(table)
         return Response(body, media_type="text/csv" if format == "csv" else "application/x-tex",
@@ -198,6 +204,15 @@ def lab_table(dataset: Literal["dcase2026", "dcase2025", "mimii_due"] = "dcase20
 def numbered_report(filename: Literal["numbered-and-direction-metrics.csv", "metrics-per-machine-and-seed.csv",
                                       "selected-training-convergence.csv", "input-output-audit.csv"]):
     path = NUMBERED_REPORT / filename
+    if not path.is_file():
+        raise HTTPException(status_code=404)
+    return FileResponse(path, media_type="text/csv", filename=filename)
+
+
+@app.get("/api/lab/temporal/{filename}")
+def temporal_report(filename: Literal["comparison.csv", "metrics-per-machine-and-seed.csv",
+                                       "training-stopping.csv", "input-output-audit.csv"]):
+    path = TEMPORAL_REPORT / filename
     if not path.is_file():
         raise HTTPException(status_code=404)
     return FileResponse(path, media_type="text/csv", filename=filename)

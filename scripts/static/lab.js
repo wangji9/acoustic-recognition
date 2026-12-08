@@ -9,12 +9,12 @@ const make = (tag, value, className) => {
 const statusLabels = {running: "运行中", complete: "已完成", trained: "已训练", failed: "失败",
   interrupted: "已中止", partial: "部分完成"};
 const phases = {
-  started: [0, "准备数据"], train_features: [0, "提取训练特征"],
-  train: [1, "训练 / 拟合"], epoch: [2, "本轮训练与验证完成"],
-  validate: [2, "正常样本验证"], validation_scores: [2, "正常验证集评分"],
-  fitted: [2, "本机型拟合完成"], test_features: [3, "提取测试特征"],
-  score: [3, "测试集评分"], evaluate: [4, "机型评估完成"],
-  complete: [5, "训练与评估已完成"], trained: [2, "训练已完成"], failed: [-1, "运行失败"]
+  started: "准备数据", train_features: "提取训练特征",
+  train: "训练 / 拟合", epoch: "本轮训练与验证完成",
+  validate: "正常样本验证", validation_scores: "正常验证集评分",
+  fitted: "本机型拟合完成", test_features: "提取测试特征",
+  score: "测试集评分", complete: "运行完成 · 结果已入表",
+  trained: "训练已完成", failed: "运行失败"
 };
 const protocols = {official: "官方 AE · 窗口级验证", section: "独立机型协议",
   legacy: "历史逐机型实验", joint: "历史合训 †"};
@@ -32,7 +32,6 @@ const datasetNames = {dcase2026: "DCASE 2026", dcase2025: "DCASE 2025", mimii_du
 const timeFormat = new Intl.DateTimeFormat("zh-CN", {timeZone: "Asia/Shanghai",
   hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false});
 const time = value => value ? timeFormat.format(new Date(value)) : "";
-const pct = value => value == null ? "—" : (100 * value).toFixed(2);
 let runs = [], samples = [], selected = null, detail = null;
 let chartSeries = [];
 let lossHitTest = null;
@@ -41,7 +40,7 @@ let followCurve = true;
 let runSamples = [], paperData = null;
 let generation = 0;
 let visibleRunSignature = "";
-let completedSignature = "";
+let completedSignature = null;
 const openParadigms = new Set();
 
 async function json(url) {
@@ -282,7 +281,7 @@ async function refreshRun() {
   const training = run.status === "running" && run.epochs > 0 && latest?.unit === "epoch";
   byId("trainingProgress").hidden = !training;
   if (training) {
-    put("phaseLabel", [latest.machine, phases[latest.phase]?.[1]].filter(Boolean).join(" · "));
+    put("phaseLabel", [latest.machine, phases[latest.phase]].filter(Boolean).join(" · "));
     put("phaseCount", latest.current + " / " + latest.total + " 轮");
     byId("phaseProgress").value = 100 * latest.current / latest.total;
   }
@@ -303,6 +302,7 @@ async function refreshRun() {
   eventList.replaceChildren();
   const repeated = new Set(["train_features", "test_features", "score"]);
   const events = data.events.filter((event, i, list) => {
+    if (event.phase === "evaluate") return false;
     const next = list[i + 1];
     return !(event.train_clips == null && ["train", "validate"].includes(event.phase) && next?.machine === event.machine
       && ["train", "validate", "epoch"].includes(next.phase));
@@ -319,7 +319,7 @@ async function refreshRun() {
     li.append(make("time", time(event.time) || "—"));
     const body = make("div");
     const machine = event.machine ? event.machine + (event.section ? "/" + event.section : "") : "";
-    const phase = phases[event.phase]?.[1] || event.phase;
+    const phase = phases[event.phase] || event.phase;
     body.append(make("span", [machine, phase].filter(Boolean).join(" · "), "event-title"));
     let description = "";
     if (event.phase === "epoch" && Number.isFinite(event.train_loss) && Number.isFinite(event.validation_loss)) {
@@ -328,9 +328,6 @@ async function refreshRun() {
       if (Number.isFinite(event.learning_rate)) description += " · 学习率 " + event.learning_rate.toPrecision(3);
     } else if (event.train_clips != null) {
       description = "正常训练 " + event.train_clips + " 段 · 正常验证 " + event.validation_clips + " 段";
-    } else if (event.phase === "evaluate") {
-      description = "源域 AUC " + pct(event.auc_source) + "% · 目标域 AUC " + pct(event.auc_target)
-        + "% · pAUC " + pct(event.pauc) + "%";
     } else if (event.phase === "validation_scores") {
       description = "正常验证 " + event.current + " 段 · 均值 " + event.normal_score_mean?.toPrecision(4)
         + " · P95 " + event.normal_score_p95?.toPrecision(4);
@@ -387,7 +384,7 @@ async function refreshOverview() {
     const completed = runs.filter(run => run.status === "complete");
     put("completeCount", completed.length);
     const nextSignature = completed.map(run => run.key).join("|");
-    if (completedSignature && completedSignature !== nextSignature) refreshTable();
+    if (completedSignature !== null && completedSignature !== nextSignature) refreshTable();
     completedSignature = nextSignature;
     put("connection", "实时连接");
     runList();
@@ -483,8 +480,13 @@ function renderPaper(data) {
   }
   const container = byId("paperTable");
   const left = container.scrollLeft;
+  const focused = container.contains(document.activeElement) ? document.activeElement.textContent : null;
   container.replaceChildren(table);
   container.scrollLeft = left;
+  if (focused) {
+    const control = [...table.querySelectorAll(".paradigm-toggle")].find(button => button.textContent === focused);
+    control?.focus({preventScroll: true});
+  }
   updateFoldButton(groups);
 }
 
@@ -500,7 +502,8 @@ async function refreshTable() {
   try {
     const data = await json(url);
     if (token !== generation) return;
-    byId("numberedReports").hidden = !data.report_ready;
+    byId("numberedReports").hidden = study !== "numbered" || !data.report_ready;
+    byId("temporalReports").hidden = study !== "temporal" || !data.report_ready;
     const container = byId("paperTable");
     paperData = data;
     byId("paperFoldAll").hidden = !data.rows.length;

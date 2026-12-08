@@ -18,6 +18,18 @@ LEGACY_METHODS = {
     "convae-se": "ConvAE-SE (historical)",
     "resnet-sc-adacos": "ResNet-SC-AdaCos (joint Dev/Eval)",
 }
+PARADIGM_TEX = {
+    "多尺度与分数融合": "Score fusion",
+    "扩散建模": "Diffusion",
+    "自回归预测": "Autoregression",
+    "双通道与噪声感知": "Paired audio",
+    "自监督与域适配": "Self-supervised",
+    "无监督分布与状态建模": "State / density",
+    "原型、局部密度与记忆库": "Local memory",
+    "自编码与重构": "Reconstruction",
+    "历史监督与合训": "Historical",
+    "冻结预训练表征": "Frozen features",
+}
 
 
 def read_json(path, fallback=None):
@@ -345,25 +357,30 @@ def table_latex(table):
              r"${}^{\dagger}$ marks historical joint Dev and Eval training.")
     lines = ["% Requires booktabs from the AAAI Author Kit."]
     header = [r"\small", r"\setlength{\tabcolsep}{1.6pt}",
-              r"\begin{tabular}{lr" + "r" * (len(columns) + 2) + "}", r"\toprule",
-              "Method & Runs & " + " & ".join([*(latex_machine(column) for column in columns),
+              r"\begin{tabular}{llr" + "r" * (len(columns) + 2) + "}", r"\toprule",
+              "Paradigm & Method & Runs & " + " & ".join([*(latex_machine(column) for column in columns),
                                                "Time (s)", "First start"]) + newline, r"\midrule"]
     footer = [r"\bottomrule", r"\end{tabular}", r"\end{table*}", ""]
     best = {}
     for candidate in (row for row in table["rows"] if row["protocol"] == "section"):
         for column, cell in {**candidate["machines"], "Total": candidate["total"]}.items():
             best[column] = max(best.get(column, 0), cell["mean"])
+    groups = defaultdict(list)
+    for row in table["rows"]:
+        groups[row["paradigm"]].append(row)
     previous = None
-    for index, row in enumerate(table["rows"]):
+    for index, row in enumerate(row for group in groups.values() for row in group):
         if index % 18 == 0:
             if index:
                 lines.extend(footer)
             caption = title if not index else title + " Continued."
             lines.extend([r"\begin{table*}[t]", r"\centering", r"\caption{" + caption + "}", *header])
             previous = None
-        if previous is not None and previous != row["protocol"]:
+        paradigm = row["paradigm"]
+        if previous is not None and previous != paradigm:
             lines.append(r"\midrule")
-        previous = row["protocol"]
+        category = PARADIGM_TEX.get(paradigm, "Other") if previous != paradigm else ""
+        previous = paradigm
         method = row["method"].replace(" (joint Dev/Eval)", "").replace("_", r"\_")
         if len(method) > 28 and "-" in method and row["protocol"] == "section":
             breaks = [position + 1 for position, char in enumerate(method) if char == "-"]
@@ -388,7 +405,7 @@ def table_latex(table):
         run_time = f'{duration["mean"]:.1f}' if duration else "--"
         started = row["started_at"]
         start_cell = r"\shortstack[r]{" + started[:10] + r"\\" + started[11:19] + "}" if started else "--"
-        lines.append(" & ".join([method, str(row["n"]), *values, run_time, start_cell]) + newline)
+        lines.append(" & ".join([category, method, str(row["n"]), *values, run_time, start_cell]) + newline)
     return "\n".join([*lines, *footer] if table["rows"] else lines)
 
 

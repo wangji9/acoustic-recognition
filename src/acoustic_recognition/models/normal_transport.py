@@ -28,7 +28,7 @@ def fit(features, train, domains, seed, device):
     source, dest = z[~target].mean(0), z[target].mean(0)
     residual = z - torch.where(target[:, None], dest, source)
     precision = OAS(assume_centered=True).fit(residual.cpu().numpy()).precision_
-    weight = torch.as_tensor(precision, device=device) @ (dest - source)
+    weight = torch.as_tensor(precision, dtype=z.dtype, device=device) @ (dest - source)
     state = dict(shift=shift, center=center, axes=axes, weight=weight, bias=-0.5 * (dest + source) @ weight)
     transformed = features.copy()
     transformed[[i for i in train if domains[i] == "target"]] -= shift.cpu().numpy()

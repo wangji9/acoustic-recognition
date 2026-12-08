@@ -90,6 +90,7 @@ def loss(model,views,generator=None):
 
 def fit(data,train,val,config,device,on_epoch,on_validate,on_train):
     torch.manual_seed(config["seed"])
+    train=np.asarray(train)
     dim=config["adapter_width"]
     z,_,far=raw_views(data[train],device)
     vector=z.flatten(0,2)

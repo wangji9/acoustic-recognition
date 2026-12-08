@@ -15,7 +15,8 @@ SEEDS = (42, 13711, 2026)
 PREFIXES = ("E1", "E2", "E3", "E4", "E5", "E6", "D1", "D2", "D3", "D4", "D5")
 DIRECTIONS = {
     "D1": ("D1-", "E2-beats-knn-k5", "E2-beats-knn-k1", "logmel-knn-near", "eat-knn", "m2d-knn", "clap-knn"),
-    "D2": ("D2-", "E4-", "E5-"),
+    "D2": ("D2-gate-final-", "D2-spectral-subtraction", "D2-spectral-subtraction-k1", "D2-wiener",
+           "D2-wiener-k1", "D2-beamforming", "D2-beamforming-k1", "E4-", "E5-"),
     "D3": ("D3-", "E1-", "E2-", "E3-"),
     "D4": ("D4-", "E6-", "na-beats-patch-bank-level"),
     "D5": ("D5-final-", "na-beats-condition-adapter-es100", "na-beats-masked-context-es100"),
@@ -140,7 +141,7 @@ def freeze(root, report, wait=False):
     directions = {label: select(methods, patterns) for label, patterns in DIRECTIONS.items()}
     fusion = next(candidate for candidate in fusion_grid if candidate["name"] == numbered["E7"])
     controls = ["na-beats-condition-adapter-es100", "na-beats-masked-context-es100",
-                select(methods, ("D5-final-",)), select(methods, ("D2-noise-gate-",)),
+                select(methods, ("D5-final-",)), select(methods, ("D2-gate-final-",)),
                 select(methods, ("D2-spectral-subtraction", "D2-wiener", "D2-beamforming",
                                  "D2-spectral-subtraction-k1", "D2-wiener-k1", "D2-beamforming-k1")),
                 select(methods, ("D3-",))]

@@ -1,0 +1,15 @@
+dataset = "dcase2026"
+experiment = "D2-gate-final-cosine-12"
+model = "normal_adapter"
+feature = "beats_layers"
+channels = "beats_pair"
+epochs = 240
+early_stop_patience = 24
+early_stop_min_epochs = 40
+early_stop_relative_delta = 0.002
+batch_size = 96
+feature_batch_size = 10
+adaptation = "gate"
+augmentation_strength = 0.12
+cosine_schedule = true
+note = "Extend far-conditioned gating after the normal holdout loss was still falling at 140 epochs."

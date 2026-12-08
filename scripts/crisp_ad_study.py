@@ -47,6 +47,10 @@ def variants():
     yield "U4-P4-CRISP-AD-GatedEvidenceRouting",dict(gated,routing="adaptive",route_budget=.4)
     yield "U5-P5-CRISP-AD-SelectivePairedManifold",gated
     yield "U5d-P5-CRISP-AD-SelectivePairwiseDistillation",dict(gated,rank_distill=True)
+    for target in (False,True):
+        name="P5-NA-BEATs-ConditionalBandManifold-"+("TargetShrinkage" if target else "Shared")
+        yield name,dict(model="conditional_tube",feature="dcase2026_nabeats_seed0_grid",channels="bands_rdp4",
+                       prototypes=8,components=32,target_calibration=target)
 
 
 def fusion_specs():
@@ -55,6 +59,22 @@ def fusion_specs():
         ("R6-CRISP-AD-CyclicStereo-Fusion",["D5-final-cosine-15","E6-rdp4-k3-s75",
              "Control-CyclicSpectrum-StereoLocalDensity",R4],[6,3,3,1])):
         yield dict(name=name,members=members,weights=weights,normalization="iqr")
+
+
+def followup_fusions():
+    base=["D5-final-cosine-15","E6-rdp4-k3-s75","Control-CyclicSpectrum-StereoLocalDensity"]
+    evidence={
+        "P1": "U1-P1-NA-BEATs-ReliabilityGatedCRCD",
+        "P2": "U2-P2-NA-BEATs-FlowDiff-ConditionalTail",
+        "P3": "U3-P3-CRISP-AD-CLAP-AttributeDistillation",
+        "P4": "U4-P4-CRISP-AD-GatedEvidenceRouting",
+        "P5": "P5-NA-BEATs-ConditionalBandManifold-TargetShrinkage",
+    }
+    for family,branch in evidence.items():
+        yield dict(name=f"R6-{family}-CyclicStereo-Complement",members=base+[branch],
+                   weights=[6,3,3,2],normalization="iqr")
+    yield dict(name="R6-Structured-Reliability-Consensus",members=base+list(evidence.values()),
+               weights=[6,3,3,1,1,1,1,2],normalization="iqr")
 
 
 def publish(root,report):
@@ -70,15 +90,15 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report",type=Path)
     parser.add_argument("--workers",type=int,default=5)
-    parser.add_argument("--stage",choices=("context","pairing","structured","generative","routing","fusion","refinement"),required=True)
+    parser.add_argument("--stage",choices=("context","pairing","structured","generative","routing","fusion","refinement","manifold","complements"),required=True)
     args=parser.parse_args()
     root=Path(os.environ["ACOUSTIC_RUN_ROOT"])/"dcase2026/dev"
-    if args.stage=="fusion":
-        specs=list(fusion_specs())
+    if args.stage in ("fusion","complements"):
+        specs=list(fusion_specs() if args.stage=="fusion" else followup_fusions())
         configs(args.report,[(s["name"],dict(model="fusion",**{k:v for k,v in s.items() if k!="name"})) for s in specs])
         fusions(root,specs)
     else:
         prefixes={"context":("R0","R1","R2"),"pairing":("R3",),"structured":("R4","R5","P3"),
-                  "generative":("P2",),"routing":("P4",),"refinement":("U",)}[args.stage]
+                  "generative":("P2",),"routing":("P4",),"refinement":("U",),"manifold":("P5-",)}[args.stage]
         fits(root,configs(args.report,[(n,c) for n,c in variants() if n.startswith(prefixes)]),args.workers)
     publish(root,args.report)

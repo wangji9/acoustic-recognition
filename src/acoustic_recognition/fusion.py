@@ -55,7 +55,7 @@ def fuse(run, members, method, progress, normalization="p95", fixed_weights=None
     calibration = [validation_stats(path / "events.jsonl") for path in members]
     references = [validation_scores(path / "validation_scores.csv") for path in members] if normalization != "p95" else []
     sections = sorted({key[:2] for key in tables[0]})
-    predictions, metrics, parameters = [], [], []
+    predictions, metrics, parameters, validation_rows = [], [], [], []
     for index, (machine, section) in enumerate(sections, 1):
         normal = np.array([stats[machine, section] for stats in calibration])
         p95 = np.maximum(normal[:, 1], 1e-8)
@@ -77,8 +77,10 @@ def fuse(run, members, method, progress, normalization="p95", fixed_weights=None
             normalized = np.stack([values for values, _, _ in calibrated])
             scales = [(center, scale) for _, center, scale in calibrated]
         caps = np.zeros(len(members))
+        matched = normalization != "p95" and all(bank.keys()==files[0].keys() for bank in files[1:])
+        if matched:
+            validation = np.stack([calibrate(bank,bank,normalization)[0] for bank in anchors])
         if method in ("bounded", "positive"):
-            validation = np.stack([calibrate(bank, bank, normalization)[0] for bank in anchors])
             gaps = validation[1:] - validation[0]
             caps[1:] = np.maximum(np.quantile(np.abs(gaps), 0.8, axis=1) * influence, 1e-8)
             differences = normalized[1:] - normalized[0]
@@ -87,6 +89,15 @@ def fuse(run, members, method, progress, normalization="p95", fixed_weights=None
             scores = normalized[0] + weights[1:] @ (caps[1:, None] * np.tanh(differences / caps[1:, None]))
         else:
             scores = weights @ normalized
+        if matched:
+            if method in ("bounded","positive"):
+                diffs = np.maximum(gaps,0) if method=="positive" else gaps
+                valid_score=validation[0]+weights[1:] @ (caps[1:,None]*np.tanh(diffs/caps[1:,None]))
+            else:
+                valid_score=weights @ validation
+            validation_rows.extend(dict(machine=machine,section=section,file=filename,
+                                        domain=filename.split("_")[2],score=float(score))
+                                   for filename,score in zip(sorted(files[0]),valid_score,strict=True))
         rows = [{**tables[0][key], "label": int(tables[0][key]["label"]), "score": float(score)}
                 for key, score in zip(keys, scores, strict=True)]
         predictions.extend(rows)
@@ -103,6 +114,8 @@ def fuse(run, members, method, progress, normalization="p95", fixed_weights=None
     write_csv(run / "predictions.csv", predictions)
     write_csv(run / "metrics.csv", metrics)
     write_csv(run / "calibration.csv", parameters)
+    if validation_rows:
+        write_csv(run/"validation_scores.csv",validation_rows)
     write_json(run / "summary.json", {"sections": len(sections), "test_clips": len(predictions),
                                       **summarize(metrics)})
 

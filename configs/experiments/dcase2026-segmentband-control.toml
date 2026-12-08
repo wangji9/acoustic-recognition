@@ -1,0 +1,6 @@
+dataset = "dcase2026"
+experiment = "Control-NA-BEATs-SegmentBandPrototype"
+feature = "dcase2026_nabeats_seed0_segmentbands"
+channels = "segment_band_mean"
+model = "prototype"
+feature_batch_size = 8

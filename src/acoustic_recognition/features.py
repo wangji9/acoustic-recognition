@@ -67,7 +67,7 @@ def extract(paths, feature, device, batch_size, progress=lambda *_: None):
     rdp_only = feature.endswith("_rdpbands")
     temporal_grid = feature.endswith("_time24")
     if noise_aware:
-        model_id = feature.removesuffix("_grid").removesuffix("_rdpbands").removesuffix("_time24")
+        model_id = feature.removesuffix("_grid").removesuffix("_rdpbands").removesuffix("_time24").removesuffix("_segmentbands")
         encoder = noise_aware_encoder(model_id, device)
     elif feature == "dasheng":
         encoder = dasheng_encoder(device)
@@ -80,6 +80,15 @@ def extract(paths, feature, device, batch_size, progress=lambda *_: None):
             for _, group in groupby(clips, key=lambda clip: clip.shape):
                 wave = torch.from_numpy(np.stack(list(group))).to(device)
                 clips_count, channels, samples = wave.shape
+                if noise_aware and feature.endswith("_segmentbands"):
+                    segments = F.pad(wave, (0, -samples % 4)).unflatten(-1, (4, -1))
+                    near, far = [x.flatten(0, 1) for x in segments.unbind(1)]
+                    views = []
+                    for gain in (1.0, 0.5):
+                        patches = band_representations(encoder(near, far * gain), encoder, True)
+                        views.append(patches.unflatten(0, (clips_count, 4)))
+                    batches.append(torch.stack(views, dim=1).cpu())
+                    continue
                 if feature in acoustic_views.FEATURES:
                     batches.append(acoustic_views.representation(wave, feature).cpu())
                     continue
@@ -128,6 +137,8 @@ def extract(paths, feature, device, batch_size, progress=lambda *_: None):
 
 
 def select_channels(features, channels):
+    if channels == "segment_band_mean":
+        return features[:, 0].mean(1)
     if channels == "paired":
         return features
     if channels == "trajectory_pair":

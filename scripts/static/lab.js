@@ -1,0 +1,370 @@
+const byId = id => document.getElementById(id);
+const put = (id, value) => { byId(id).textContent = value; };
+const make = (tag, value, className) => {
+  const element = document.createElement(tag);
+  if (value != null) element.textContent = value;
+  if (className) element.className = className;
+  return element;
+};
+const statusLabels = {running: "运行中", complete: "已完成", trained: "已训练", failed: "失败",
+  interrupted: "已中止", partial: "部分完成"};
+const phases = {
+  started: [0, "准备数据"], train_features: [0, "提取训练特征"],
+  train: [1, "训练 / 拟合"], epoch: [2, "本轮训练与验证完成"],
+  validate: [2, "正常样本验证"], validation_scores: [2, "正常验证集评分"],
+  fitted: [2, "本机型拟合完成"], test_features: [3, "提取测试特征"],
+  score: [3, "测试集评分"], evaluate: [4, "机型评估完成"],
+  complete: [5, "训练与评估已完成"], trained: [2, "训练已完成"], failed: [-1, "运行失败"]
+};
+const protocols = {official: "官方 AE · 窗口级验证", section: "独立机型协议",
+  legacy: "历史逐机型实验", joint: "历史合训 †"};
+const names = {
+  "temporal-ae-near": "Temporal AE · 近端",
+  "noise-reference-ae": "NoiseRef-AE · 同步参考",
+  "noise-reference-shift": "NoiseRef-AE · 时间移位",
+  "dasheng-mean-knn": "Dasheng + kNN", "merl-nabeats-mean-knn": "NA-BEATs + kNN",
+  "merl-naeat-mean-knn": "NA-EAT + kNN", "merl-nadasheng-mean-knn": "NA-Dasheng + kNN",
+  "logmel-dense-ae": "Log-Mel Dense AE", "logmel-knn-near": "Log-Mel kNN · 近端",
+  "logmel-knn-far": "Log-Mel kNN · 远端", "logmel-knn-both": "Log-Mel kNN · 拼接",
+  "logmel-knn-difference": "Log-Mel kNN · 差值"
+};
+const datasetNames = {dcase2026: "DCASE 2026", dcase2025: "DCASE 2025", mimii_due: "MIMII-DUE"};
+const timeFormat = new Intl.DateTimeFormat("zh-CN", {timeZone: "Asia/Shanghai",
+  hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false});
+const time = value => value ? timeFormat.format(new Date(value)) : "";
+const pct = value => value == null ? "—" : (100 * value).toFixed(2);
+let runs = [], samples = [], selected = null, detail = null;
+let chartSeries = [];
+let followActive = true;
+let generation = 0;
+
+async function json(url) {
+  const response = await fetch(url, {cache: "no-store"});
+  if (!response.ok) throw new Error("HTTP " + response.status);
+  return response.json();
+}
+
+function seriesPlot(canvas, points, descriptors, fixedRange, xLabel) {
+  const {width, height} = canvas.getBoundingClientRect();
+  if (!width || !height) return;
+  const dpi = window.devicePixelRatio || 1;
+  canvas.width = width * dpi;
+  canvas.height = height * dpi;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(dpi, dpi);
+  const margin = {top: 12, left: 45, right: 12, bottom: 23};
+  const w = width - margin.left - margin.right;
+  const h = height - margin.top - margin.bottom;
+  const values = points.flatMap(point => descriptors.map(({key}) => point[key])).filter(Number.isFinite);
+  const lower = fixedRange ? fixedRange[0] : Math.min(...values) * 0.92;
+  const upper = fixedRange ? fixedRange[1] : Math.max(...values, lower + 0.001) * 1.04;
+  const toX = index => margin.left + w * index / Math.max(1, points.length - 1);
+  const toY = value => margin.top + h * (upper - value) / (upper - lower);
+  ctx.font = '11px "Segoe UI", sans-serif';
+  for (let i = 0; i < 5; i++) {
+    const y = margin.top + h * i / 4;
+    const tick = upper - (upper - lower) * i / 4;
+    ctx.strokeStyle = "#e6edf3";
+    ctx.beginPath();
+    ctx.moveTo(margin.left, y);
+    ctx.lineTo(width - margin.right, y);
+    ctx.stroke();
+    ctx.fillStyle = "#536879";
+    ctx.fillText(fixedRange ? Math.round(tick) + "%" : Number(tick.toPrecision(3)), 1, y + 4);
+  }
+  if (points.length && xLabel) {
+    ctx.fillText(String(xLabel(points[0])), margin.left, height - 4);
+    const right = String(xLabel(points[points.length - 1]));
+    ctx.fillText(right, width - margin.right - ctx.measureText(right).width, height - 4);
+  }
+  for (const {key, color} of descriptors) {
+    ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    points.forEach((point, i) => {
+      if (i === 0) ctx.moveTo(toX(i), toY(point[key]));
+      else ctx.lineTo(toX(i), toY(point[key]));
+    });
+    ctx.stroke();
+    if (points.length) {
+      ctx.beginPath();
+      ctx.arc(toX(points.length - 1), toY(points[points.length - 1][key]), 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+function gpuView() {
+  const last = samples.at(-1);
+  const fresh = last && Date.now() - Date.parse(last.time) < 15000;
+  put("gpuFresh", fresh ? "最近 " + time(last.time) : last ? "采样已暂停" : "等待采样");
+  if (!last) return;
+  put("gpuPct", Math.round(last.util) + "%");
+  put("gpuMem", (last.used / 1024).toFixed(1));
+  put("gpuCapacity", "GiB / " + (last.total / 1024).toFixed(1) + " GiB");
+  put("gpuName", last.name);
+  put("gpuPower", Math.round(last.power) + " W");
+  put("gpuTemp", last.temp + " °C");
+  const rows = samples.filter(item => item.gpu === last.gpu)
+    .map(item => ({...item, memory: 100 * item.used / item.total}));
+  seriesPlot(byId("gpuPlot"), rows,
+    [{key: "util", color: "#087763"}, {key: "memory", color: "#4669c6"}], [0, 100], row => time(row.time));
+}
+
+function runList() {
+  const query = byId("search").value.toLowerCase().trim();
+  const scope = byId("scope").value;
+  const visible = runs.filter(run => {
+    if (scope === "running" && run.status !== "running") return false;
+    if (scope === "history" && run.protocol === "section") return false;
+    if (scope === "current" && run.protocol !== "section") return false;
+    const description = [run.experiment, names[run.experiment], run.dataset, run.split,
+      run.seed, protocols[run.protocol], run.progress?.machine, run.key].join(" ");
+    return description.toLowerCase().includes(query);
+  });
+  const container = byId("runList");
+  const scroll = container.scrollTop;
+  container.replaceChildren();
+  put("visibleCount", visible.length + " 次");
+  for (const run of visible) {
+    const button = make("button", null, "run");
+    button.type = "button";
+    button.setAttribute("aria-pressed", String(run.key === selected));
+    button.title = run.key;
+    const title = make("div", names[run.experiment] || run.experiment, "run-name");
+    const subtitle = make("div", null, "run-sub");
+    subtitle.append(make("span", [datasetNames[run.dataset], run.split, run.seed == null ? "" : "s" + run.seed]
+      .filter(Boolean).join(" · ")), make("span", statusLabels[run.status] || run.status));
+    button.append(title, subtitle);
+    button.addEventListener("click", () => {
+      followActive = false;
+      selected = run.key;
+      runList();
+      refreshRun();
+    });
+    container.append(button);
+  }
+  container.scrollTop = scroll;
+}
+
+function lossView() {
+  const run = detail?.run;
+  chartSeries = detail?.curves[byId("curve").value] || [];
+  const latest = chartSeries.at(-1);
+  byId("lossEmpty").hidden = Boolean(latest);
+  byId("lossPlot").hidden = !latest;
+  byId("lossLegend").hidden = !latest;
+  if (!latest) {
+    const validation = detail?.events.findLast(item => item.phase === "validation_scores");
+    if (validation) {
+      put("lossEmpty", validation.machine + " · 正常验证分数均值 " + validation.normal_score_mean.toFixed(3)
+        + " · P95 " + validation.normal_score_p95.toFixed(3));
+    } else if (run?.model === "knn") {
+      put("lossEmpty", "冻结编码器与 kNN 记录特征提取、正常验证和评估阶段。");
+    } else {
+      put("lossEmpty", "等待训练轮次写入。");
+    }
+    return;
+  }
+  put("lossReadout", "第 " + latest.epoch + " 轮 · " + latest.train_loss.toPrecision(4)
+    + " / " + latest.validation_loss.toPrecision(4));
+  seriesPlot(byId("lossPlot"), chartSeries,
+    [{key: "train_loss", color: "#087763"}, {key: "validation_loss", color: "#4669c6"}],
+    null, row => "Epoch " + row.epoch);
+}
+
+function cellRow(parent, values, element = "td") {
+  const row = make("tr");
+  for (const value of values) row.append(make(element, value));
+  parent.append(row);
+  return row;
+}
+
+function tableWith(container, titles, className) {
+  const table = make("table", null, className);
+  cellRow(table.createTHead(), titles, "th");
+  container.replaceChildren(table);
+  return table.createTBody();
+}
+
+function runResults(rows) {
+  const container = byId("runResults");
+  if (!rows.length) {
+    container.replaceChildren(make("div", "第一台机型评估完成后将显示结果。", "empty"));
+    return;
+  }
+  const body = tableWith(container, ["机型 / Section", "划分", "评分", "Source AUC", "Target AUC",
+    "pAUC @ 0.1", "机型 Ω"], "result");
+  for (const result of rows) {
+    const scores = [result.auc_source, result.auc_target, result.pauc];
+    const omega = scores.some(score => score === 0) ? 0 : 3 / scores.reduce((sum, score) => sum + 1 / score, 0);
+    const row = cellRow(body, [result.machine + " / " + result.section, result.split, result.score || "—",
+      ...scores.map(pct), pct(omega)]);
+    const meter = make("span", null, "meter");
+    meter.style.width = Math.max(0, omega * 72) + "px";
+    row.lastChild.prepend(meter);
+  }
+}
+
+async function refreshRun() {
+  if (!selected) return;
+  const key = selected;
+  const data = await json("/api/lab/run?key=" + encodeURIComponent(key));
+  if (key !== selected) return;
+  detail = data;
+  const run = data.run;
+  put("runTitle", names[run.experiment] || run.experiment);
+  put("runMeta", [datasetNames[run.dataset], run.split, run.seed == null ? "历史记录" : "Seed " + run.seed,
+    run.epochs ? run.epochs + " 轮" : "冻结特征 / kNN"].join(" · "));
+  put("runBadge", statusLabels[run.status] || run.status);
+  byId("runBadge").className = "badge " + run.status;
+  const note = run.protocol === "joint" ? "历史合训。开发集与评估集机型的正常样本共同参与训练，曲线反映同一次训练。"
+    : run.error || run.note;
+  byId("scopeNote").hidden = !note;
+  put("scopeNote", note || "");
+  const latest = run.progress || data.events.at(-1);
+  const active = run.status === "complete" ? 5 : phases[latest?.phase]?.[0] ?? -1;
+  byId("phaseStrip").replaceChildren(...["特征", "训练", "验证", "测试", "评估"].map((label, i) =>
+    make("div", label, i < active ? "done" : i === active ? "current" : "")));
+  let phase = phases[latest?.phase]?.[1] || statusLabels[run.status];
+  if (run.status === "complete") phase = data.has_events ? "训练与评估已完成" : "已归档";
+  if (latest?.machine) phase += " · " + latest.machine;
+  if (latest?.cached) phase += " · 缓存";
+  put("phaseLabel", phase);
+  const unit = {clip: "段", epoch: "轮", section: "组"}[latest?.unit] || "";
+  put("phaseCount", latest?.total ? latest.current + " / " + latest.total + " " + unit : "");
+  byId("phaseProgress").value = run.status === "complete" ? 100 :
+    latest?.total ? Math.min(100, 100 * latest.current / latest.total) : 0;
+
+  const chooser = byId("curve");
+  const old = chooser.value;
+  const candidates = Object.keys(data.curves);
+  const current = [latest?.machine, latest?.section].join("/");
+  chooser.replaceChildren(...candidates.map(key => new Option(key, key)));
+  if (old && candidates.includes(old)) chooser.value = old;
+  else if (candidates.includes(current)) chooser.value = current;
+  chooser.hidden = !candidates.length;
+  lossView();
+  runResults(data.metrics);
+
+  const eventList = byId("events");
+  eventList.replaceChildren();
+  const recent = data.events.filter((event, i, list) => event.phase !== "validate" ||
+    list[i + 1]?.phase !== "epoch");
+  for (const event of recent.slice(-12).reverse()) {
+    const li = make("li");
+    if (event.time) li.append(make("time", time(event.time)));
+    const message = [phases[event.phase]?.[1] || event.phase, event.machine, event.epoch ? "E" + event.epoch : "",
+      event.phase === "train_features" || event.phase === "test_features" ? event.current + "/" + event.total : ""]
+      .filter(Boolean).join(" · ");
+    li.append(make("span", message));
+    eventList.append(li);
+  }
+  if (!recent.length) eventList.append(make("li", "历史运行可查看已保存的损失和指标。"));
+  const links = byId("runFiles");
+  links.replaceChildren();
+  const available = [];
+  if (data.has_events) available.push(["events.jsonl", "事件日志"]);
+  if (data.has_predictions) available.push(["metrics.csv", "机型指标 CSV"], ["predictions.csv", "逐条分数 CSV"]);
+  if (run.protocol === "section" && candidates.length && run.status === "complete") {
+    available.push(["history.csv", "训练曲线 CSV"]);
+  }
+  if (key.startsWith("run/")) {
+    const route = "/api/research/" + key.split("/").slice(1).map(encodeURIComponent).join("/") + "/";
+    for (const [file, label] of available) {
+      const a = make("a", label);
+      a.href = route + file;
+      links.append(a);
+    }
+  }
+}
+
+async function refreshOverview() {
+  try {
+    const response = await json("/api/lab/overview");
+    runs = response.runs.sort((a, b) => Number(b.status === "running") - Number(a.status === "running"));
+    samples = response.gpu;
+    const running = runs.filter(run => run.status === "running");
+    if (!selected || (followActive && running.length)) {
+      selected = running.find(run => run.key === selected)?.key || running[0]?.key || runs[0]?.key;
+    }
+    put("activeCount", running.length);
+    put("activeCaption", running[0] ? names[running[0].experiment] || running[0].experiment : "运行");
+    put("completeCount", runs.filter(run => run.status === "complete").length);
+    put("connection", "实时连接");
+    put("updated", "更新 " + time(new Date()));
+    runList();
+    gpuView();
+    await refreshRun();
+  } catch (error) {
+    put("connection", "连接重试");
+    byId("connection").title = error.message;
+  }
+}
+
+async function refreshTable() {
+  const token = ++generation;
+  const query = new URLSearchParams({dataset: byId("dataset").value, split: byId("split").value,
+    metric: byId("metric").value});
+  const url = "/api/lab/table?" + query.toString();
+  byId("csvExport").href = url + "&format=csv";
+  byId("texExport").href = url + "&format=tex";
+  try {
+    const data = await json(url);
+    if (token !== generation) return;
+    const container = byId("paperTable");
+    if (!data.rows.length) {
+      container.replaceChildren(make("div", "此划分暂无已完成实验。", "empty"));
+      return;
+    }
+    const columns = [...data.machines, "Total"];
+    const tbody = tableWith(container, ["方法", "运行数", ...columns], "paper-table");
+    const best = {};
+    for (const row of data.rows.filter(row => row.protocol === "section")) {
+      for (const [column, cell] of Object.entries({...row.machines, Total: row.total})) {
+        best[column] = Math.max(best[column] ?? -Infinity, cell.mean);
+      }
+    }
+    let group;
+    for (const row of data.rows) {
+      if (group !== row.protocol) {
+        group = row.protocol;
+        const header = cellRow(tbody, [protocols[group]]);
+        header.className = "group";
+        header.cells[0].colSpan = columns.length + 2;
+      }
+      const formatted = row.method.replace(" (joint Dev/Eval)", " †");
+      const tr = cellRow(tbody, [names[formatted] || formatted, row.n]);
+      const cells = {...row.machines, Total: row.total};
+      for (const column of columns) {
+        const cell = cells[column];
+        const output = cell ? cell.mean.toFixed(2) + (cell.std == null ? "" : " ± " + cell.std.toFixed(2)) : "—";
+        const td = make("td");
+        if (row.protocol === "section" && cell && best[column] === cell.mean) td.append(make("strong", output));
+        else td.textContent = output;
+        tr.append(td);
+      }
+    }
+  } catch (error) {
+    if (token === generation) byId("paperTable").replaceChildren(make("div", error.message, "empty"));
+  }
+}
+
+byId("search").addEventListener("input", runList);
+byId("scope").addEventListener("change", runList);
+byId("curve").addEventListener("change", lossView);
+for (const id of ["dataset", "split", "metric"]) byId(id).addEventListener("change", refreshTable);
+byId("lossPlot").addEventListener("pointermove", event => {
+  const width = event.currentTarget.getBoundingClientRect().width;
+  const ratio = Math.max(0, Math.min(1, (event.offsetX - 45) / (width - 57)));
+  const point = chartSeries[Math.round(ratio * (chartSeries.length - 1))];
+  if (point) put("lossReadout", "第 " + point.epoch + " 轮 · "
+    + point.train_loss.toPrecision(4) + " / " + point.validation_loss.toPrecision(4));
+});
+window.addEventListener("resize", () => { lossView(); gpuView(); });
+async function poll() {
+  await refreshOverview();
+  setTimeout(poll, 2000);
+}
+poll();
+refreshTable();
+setInterval(refreshTable, 9000);

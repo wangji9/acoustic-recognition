@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 import uvicorn
@@ -25,6 +25,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import visualize_dcase_training as vdt  # noqa: E402
 from experiment_registry import load_registry, save_registry  # noqa: E402
+import lab_data
 
 PROJECT = SCRIPTS_DIR.parent
 WORK = vdt.WORK
@@ -35,6 +36,7 @@ RESEARCH_RUNS = Path(os.getenv("ACOUSTIC_RUN_ROOT", PROJECT / "artifacts/researc
 LOGS_DIR = PROJECT / "logs"
 RUNNER_LOG = LOGS_DIR / "train-runner.log"
 STATIC_DIR = SCRIPTS_DIR / "static"
+GPU_HISTORY = Path(os.getenv("ACOUSTIC_GPU_HISTORY", RESEARCH_RUNS.parent / "logs/gpu"))
 
 for d in (WORK, DATASETS_ART, EXP_ART, SOTA_ART, LOGS_DIR):
     d.mkdir(parents=True, exist_ok=True)
@@ -44,6 +46,7 @@ app.mount("/runs", StaticFiles(directory=str(WORK)), name="runs")
 app.mount("/datasets-artifacts", StaticFiles(directory=str(DATASETS_ART)), name="datasets-artifacts")
 app.mount("/experiments-artifacts", StaticFiles(directory=str(EXP_ART)), name="experiments-artifacts")
 app.mount("/sota-artifacts", StaticFiles(directory=str(SOTA_ART)), name="sota-artifacts")
+app.mount("/lab-ui", StaticFiles(directory=str(STATIC_DIR)), name="lab-ui")
 
 _proc_lock = threading.Lock()
 _runner_proc: subprocess.Popen | None = None
@@ -112,7 +115,43 @@ def _read_log_tail(run_dir: Path, max_lines: int = 120) -> str:
 
 @app.get("/")
 def index():
+    return FileResponse(STATIC_DIR / "lab.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/legacy")
+def legacy():
     return FileResponse(STATIC_DIR / "index.html")
+
+
+def lab_items():
+    proc, epochs, *_ = _poll_runner()
+    active = epochs if proc and any("run_sota_benchmark.py" in arg for arg in proc.args) else None
+    return lab_data.catalog(RESEARCH_RUNS, WORK, SOTA_ART, _is_run_locked, active)
+
+
+@app.get("/api/lab/overview")
+def lab_overview():
+    return {"runs": [meta for meta, _ in lab_items()], "gpu": lab_data.gpu_history(GPU_HISTORY)}
+
+
+@app.get("/api/lab/run")
+def lab_run(key: str):
+    for meta, path in lab_items():
+        if meta["key"] == key:
+            return lab_data.lab_detail(meta, path, vdt.config, vdt.name, vdt.active)
+    raise HTTPException(status_code=404)
+
+
+@app.get("/api/lab/table")
+def lab_table(dataset: str = "dcase2026", split: str = "dev", metric: str = "omega", format: str = "json"):
+    if metric not in lab_data.METRICS:
+        raise HTTPException(status_code=422, detail="Unknown metric")
+    table = lab_data.paper_rows(lab_items(), dataset, split, metric)
+    if format in ("csv", "tex"):
+        body = lab_data.table_csv(table) if format == "csv" else lab_data.table_latex(table)
+        return Response(body, media_type="text/csv" if format == "csv" else "application/x-tex",
+                        headers={"Content-Disposition": f'attachment; filename="acoustic-results.{format}"'})
+    return table
 
 
 @app.get("/research")
@@ -129,12 +168,13 @@ def research_runs():
 
 @app.get("/api/research/{dataset}/{split}/{run_id}/{filename}")
 def research_csv(dataset: str, split: str, run_id: str, filename: str):
-    if filename not in ("metrics.csv", "predictions.csv", "history.csv", "split_manifest.csv"):
+    if filename not in ("metrics.csv", "predictions.csv", "history.csv", "split_manifest.csv", "events.jsonl"):
         raise HTTPException(status_code=404)
     path = (RESEARCH_RUNS / dataset / split / run_id / filename).resolve()
     if not path.is_relative_to(RESEARCH_RUNS.resolve()) or not path.is_file():
         raise HTTPException(status_code=404)
-    return FileResponse(path, media_type="text/csv", filename=filename)
+    return FileResponse(path, media_type="application/x-ndjson" if filename == "events.jsonl" else "text/csv",
+                        filename=filename)
 
 
 @app.get("/api/runs")

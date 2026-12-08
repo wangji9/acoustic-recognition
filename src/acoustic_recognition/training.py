@@ -14,7 +14,7 @@ from .models import active_acoustic, recording_density, semantic_state, state_pa
 def fit_model(features, train, validation, config, device, on_epoch=lambda *_: None,
               on_validate=lambda *_: None, on_train=lambda *_: None, domains=None):
     if config["model"] == "recording_density":
-        return recording_density.fit(features, train, validation, config, device, on_epoch, on_validate, on_train)
+        return recording_density.fit(features, train, validation, domains, config, device, on_epoch, on_validate, on_train)
     if config["model"] in state_paradigms.MODELS:
         return state_paradigms.fit(features, train, validation, domains, config, device, on_epoch, on_validate, on_train)
     if config["model"] == "semantic_state":

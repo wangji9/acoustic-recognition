@@ -30,7 +30,17 @@ def nll(distances, log_width, dimensions, joint, leave_out=False):
     return loss / dimensions + 0.5 * math.log(2 * math.pi)
 
 
-def fit(features, train, validation, config, device, on_epoch, on_validate, on_train):
+def mixture_nll(distances, shifted_distances, width, config):
+    rank, joint = config["components"], config["joint"]
+    source = nll(distances, width, rank, joint)
+    if shifted_distances is None:
+        return source
+    target = nll(shifted_distances, width, rank, joint)
+    size = rank * distances.size(0)
+    return (math.log(2) - torch.logaddexp(-source * size, -target * size)) / size
+
+
+def fit(features, train, validation, domains, config, device, on_epoch, on_validate, on_train):
     torch.manual_seed(config["seed"])
     data = torch.as_tensor(features, device=device)
     sample = data[train].reshape(len(train), -1, data.shape[-1])
@@ -41,9 +51,16 @@ def fit(features, train, validation, config, device, on_epoch, on_validate, on_t
     state = {"center": center, "axes": axes[:, :, :rank],
              "scale": (singular[:, None, :rank] / math.sqrt(len(train) - 1)).clamp_min(1e-7)}
     bank = project(data[train], state)
+    if config.get("domain_shift"):
+        target = torch.as_tensor(domains[train] == "target", device=device)
+        shift = bank[:, target].mean(1, keepdim=True) - bank[:, ~target].mean(1, keepdim=True)
+        bank = bank - target[None, :, None] * shift
+        state["shift"] = shift
     state["bank"] = bank
     training = squared_distances(bank, bank)
-    heldout = squared_distances(project(data[validation], state), bank)
+    queries = project(data[validation], state)
+    heldout = squared_distances(queries, bank)
+    shifted = squared_distances(queries - state["shift"], bank) if "shift" in state else None
     width = torch.nn.Parameter(torch.zeros(bank.shape[0], 1, 1, device=device))
     optimizer = torch.optim.Adam([width], lr=config["learning_rate"])
     stopping = EarlyStopping(config)
@@ -56,7 +73,7 @@ def fit(features, train, validation, config, device, on_epoch, on_validate, on_t
         optimizer.step()
         on_validate(epoch)
         with torch.no_grad():
-            value = nll(heldout, width, rank, config["joint"]).mean().item()
+            value = mixture_nll(heldout, shifted, width, config).mean().item()
         row = {"epoch": epoch, "train_loss": loss.item(), "validation_loss": value}
         history.append(row)
         on_epoch(row)
@@ -73,4 +90,5 @@ def predict(features, state, config, device):
     state = {k: v.to(device) for k, v in state.items() if torch.is_tensor(v)}
     queries = project(torch.as_tensor(features, device=device), state)
     distances = squared_distances(queries, state["bank"])
-    return nll(distances, state["log_width"], config["components"], config["joint"]).cpu().numpy()
+    shifted = squared_distances(queries - state["shift"], state["bank"]) if "shift" in state else None
+    return mixture_nll(distances, shifted, state["log_width"], config).cpu().numpy()

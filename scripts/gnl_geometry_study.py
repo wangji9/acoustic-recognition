@@ -16,6 +16,7 @@ def candidates():
         ("kNN","knn",[]),("Mahalanobis","mahalanobis",[]),("GlobalVelocity","velocity",[]),
         ("LocalPosition","local",[1,0,0]),("LocalPosition-Tangent","local",[2,1,0]),
         ("LocalPosition-Tangent-Relation","local",[2,1,1]),
+        ("Cosine-kNN","cosine",[]),("Cosine-LocalTangent-Residual","geometry_residual",[0,1,.4]),
     ):
         yield "G1-BEATs-"+name,dict(common,geometry_score=mode,geometry_weights=weights)
 

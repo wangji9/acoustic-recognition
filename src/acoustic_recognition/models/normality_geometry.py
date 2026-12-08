@@ -1,9 +1,7 @@
 """Normal-only position, local tangent and relation scores on ordered tokens."""
 
-import math
-
-import numpy as np
 import torch
+from torch.nn.functional import normalize
 from sklearn.cluster import KMeans
 
 
@@ -73,6 +71,8 @@ def fit(features,train,val,config,device):
     mode=config["geometry_score"]
     if mode=="knn":
         fit_state=dict(bank=z.mean(1))
+    elif mode=="cosine":
+        fit_state=dict(bank=normalize(normal.mean(1),dim=-1))
     elif mode in ("mahalanobis","velocity"):
         center=z.mean((0,1))
         d=z.flatten(0,1)-center
@@ -86,17 +86,30 @@ def fit(features,train,val,config,device):
         known=evidence(zval,fit_state)
         quartiles=torch.quantile(known,torch.tensor([.25,.5,.75],device=device),dim=0)
         fit_state.update(median=quartiles[1],scale=(quartiles[2]-quartiles[0]).clamp_min(1e-5))
+        if mode=="geometry_residual":
+            bank=normalize(normal.mean(1),dim=-1)
+            fit_state["bank"]=bank
+            raw=cosine_score(x[val],bank,config["k"])
+            bounds=torch.quantile(raw,torch.tensor([.25,.5,.75],device=device))
+            fit_state.update(anchor_center=bounds[1],anchor_scale=(bounds[2]-bounds[0]).clamp_min(1e-6))
     return dict(projection={k:v.cpu() for k,v in projection.items()},
                 fit={k:v.cpu() for k,v in fit_state.items()}),[]
 
 
+def cosine_score(x,bank,k):
+    return (1-normalize(x.mean(1),dim=-1)@bank.T).topk(k,largest=False).values.mean(1)
+
+
 @torch.inference_mode()
 def predict(features,state,config,device):
-    z=project(tokens(features,device),{k:v.to(device) for k,v in state["projection"].items()})
+    x=tokens(features,device)
+    z=project(x,{k:v.to(device) for k,v in state["projection"].items()})
     s={k:v.to(device) for k,v in state["fit"].items()}
     mode=config["geometry_score"]
     if mode=="knn":
         score=torch.cdist(z.mean(1),s["bank"]).topk(config["k"],largest=False).values.mean(1)
+    elif mode=="cosine":
+        score=cosine_score(x,s["bank"],config["k"])
     elif mode in ("mahalanobis","velocity"):
         d=z-s["center"]
         score=top_mean(((d@s["precision"])*d).mean(-1).clamp_min(0))
@@ -107,4 +120,7 @@ def predict(features,state,config,device):
     else:
         w=torch.as_tensor(config["geometry_weights"],device=device,dtype=z.dtype)
         score=((evidence(z,s)-s["median"])/s["scale"])@w/w.sum()
+        if mode=="geometry_residual":
+            anchor=(cosine_score(x,s["bank"],config["k"])-s["anchor_center"])/s["anchor_scale"]
+            score=anchor+.15*score.tanh()
     return score.cpu().numpy()

@@ -13,6 +13,7 @@ if __name__=="__main__":
     parser.add_argument("dataset",choices=("dcase2026","dcase2025","mimii_due"))
     parser.add_argument("--split",choices=("dev","eval"),default="dev")
     parser.add_argument("--workers",type=int,default=8)
+    parser.add_argument("--all-normals",action="store_true")
     args=parser.parse_args()
     prepare_audio(Path(os.environ["ACOUSTIC_DATA_ROOT"]),args.cache,Path(__file__).resolve().parents[1],
-                  args.dataset,args.split,args.workers)
+                  args.dataset,args.split,args.workers,None if args.all_normals else 480)

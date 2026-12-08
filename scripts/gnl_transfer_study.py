@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -11,8 +12,9 @@ import numpy as np
 from sklearn.metrics import average_precision_score, roc_auc_score, roc_curve
 import torch
 
-from acoustic_recognition.gnl_data import audio_cohorts, telemetry_cohorts, vibration_cohorts
+from acoustic_recognition.gnl_data import audio_cohorts, pooled_eval_cohorts, telemetry_cohorts, vibration_cohorts
 from acoustic_recognition.models import gnl
+from acoustic_recognition.evaluation import metrics_for_section as dcase_metrics, summarize as dcase_summary
 from report_six_directions import save
 
 
@@ -73,6 +75,9 @@ def dataset_map(cache,root,datasets,seed):
                     yield c
         else:
             dataset,split=name.split(":")
+            if name=="dcase2026:eval":
+                yield from pooled_eval_cohorts(cache.parent/"gnl-official",seed)
+                continue
             for c in audio_cohorts(cache,dataset,split,seed):
                 if name!="dcase2026:dev" or c.name.endswith("/target"):
                     if np.unique(c.labels).size==2 and len(c.train) and len(c.calibration):
@@ -126,7 +131,7 @@ def run(output,source,targets,mode,seed,device,epochs,phase):
     sc=source_cal.mean(1)
     source_mean,source_spread=sc.mean(0),sc.std(0).clamp_min(.08)
     position=origin.mean(1)
-    predicted,measurements,membership=[],[],[]
+    predicted,measurements,membership,official=[],[],[],[]
     for cohort in targets:
         z,rel=encode(cohort.test)
         train,tr=encode(cohort.train)
@@ -177,9 +182,15 @@ def run(output,source,targets,mode,seed,device,epochs,phase):
                 predicted.append(dict(dataset=cohort.dataset,domain=cohort.name,shots=budget,file=file,label=int(label),
                                       score=float(s),source_p=float(p0),weighted_p=float(p1),
                                       target_p="" if np.isnan(p2) else float(p2)))
+            if cohort.test_domains is not None:
+                machine,section=cohort.name.rsplit("-",1)
+                rows=[dict(label=int(y),score=float(s),domain=d) for y,s,d in
+                      zip(cohort.labels,anomaly,cohort.test_domains,strict=True)]
+                official.append(dict(machine=machine,section=section,method=mode,seed=seed,shots=budget,
+                                     clips=len(anomaly),**dcase_metrics(rows,"dcase")))
             for role,ids in (("support",cohort.train_ids[indices]),("calibration",cohort.calibration_ids[normal_cal])):
                 membership.extend(dict(dataset=cohort.dataset,domain=cohort.name,shots=budget,role=role,file=file) for file in ids)
-    for name,rows in (("metrics",measurements),("predictions",predicted),("split_manifest",membership)):
+    for name,rows in (("metrics",measurements),("predictions",predicted),("split_manifest",membership),("official_eval",official)):
         if rows:
             save(folder/(name+".csv"),rows)
     (folder/"complete").write_text("complete\n")
@@ -187,13 +198,23 @@ def run(output,source,targets,mode,seed,device,epochs,phase):
 
 
 def aggregate(output):
+    with (output/".publish.lock").open("a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        summarize_runs(output)
+
+
+def summarize_runs(output):
     from collections import defaultdict
     samples=defaultdict(list)
     rows=[]
+    official=[]
     for folder in sorted((output/"runs").glob("*/*")):
         if (folder/"complete").is_file():
             with (folder/"metrics.csv").open() as f:
-                rows.extend(csv.DictReader(f))
+                rows.extend(r for r in csv.DictReader(f) if r["dataset"]!="dcase2026-eval")
+            if (folder/"official_eval.csv").is_file():
+                with (folder/"official_eval.csv").open() as f:
+                    official.extend(csv.DictReader(f))
     for row in rows:
         key=tuple(row[k] for k in ("dataset","method","shots","policy"))
         samples[key].append(row)
@@ -208,8 +229,19 @@ def aggregate(output):
                             **{k:float(np.mean([float(r[k]) for r in values])) for k in
                                ("auroc","pauc","auprc","fpr_at_tpr95","fpr05","calibration_error","seconds","fit_clips","calibration_clips")}))
     if summary:
-        save(output/"transfer-summary.csv",summary)
-        save(output/"transfer-domains.csv",rows)
+        for filename,values in (("transfer-summary.csv",summary),("transfer-domains.csv",rows)):
+            pending=output/(filename+".pending")
+            save(pending,values)
+            pending.replace(output/filename)
+    if official:
+        groups=defaultdict(list)
+        for row in official:
+            for key in ("auc_source","auc_target","pauc"):
+                row[key]=float(row[key])
+            groups[row["method"],row["seed"],row["shots"]].append(row)
+        scores=[dict(method=m,seed=s,shots=k,**dcase_summary(group)) for (m,s,k),group in sorted(groups.items())]
+        save(output/"official-gnl-per-machine.csv",official)
+        save(output/"official-gnl-scores.csv",scores)
 
 
 if __name__=="__main__":

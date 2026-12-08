@@ -22,6 +22,7 @@ class Cohort:
     ids: np.ndarray
     train_ids: np.ndarray
     calibration_ids: np.ndarray
+    test_domains: np.ndarray | None = None
 
 
 def signal_tokens(signal):
@@ -70,7 +71,7 @@ def save_cache(path,**values):
     pending.replace(path)
 
 
-def prepare_audio(data_root,cache,project,dataset,split,workers):
+def prepare_audio(data_root,cache,project,dataset,split,workers,cap=480):
     official=labels_from_names(dataset,split,project)
     with ThreadPoolExecutor(workers) as pool:
         for section in sections(data_root,dataset,split):
@@ -83,7 +84,7 @@ def prepare_audio(data_root,cache,project,dataset,split,workers):
             training=[]
             for domain in ("source","target"):
                 items=[p for p in section.train if p.name.split("_")[2]==domain]
-                training.extend(sorted(rng.choice(items,min(len(items),480),replace=False).tolist()))
+                training.extend(items if cap is None else sorted(rng.choice(items,min(len(items),cap),replace=False).tolist()))
             if not training or not section.test:
                 raise FileNotFoundError(f"{dataset}/{split}/{section.key} lacks released recordings")
             train=np.stack(list(pool.map(audio_token,training)))
@@ -110,6 +111,22 @@ def audio_cohorts(cache,dataset,split,seed,sensor=None):
                 a,b=idx[n:],idx[:n]
                 yield Cohort(f"{dataset}-{split}",path.stem+"/"+domain,train[a],train[b],test[keep],z["y"][keep],
                              z["ids"][keep],z["train_ids"][a],z["train_ids"][b])
+
+
+def pooled_eval_cohorts(cache,seed):
+    """Use one shared normal bank and scoring rule per unseen machine."""
+    for path in sorted((cache/"dcase2026/eval").glob("*.npz")):
+        with np.load(path) as z:
+            rng=np.random.default_rng(seed)
+            training,calibration=[],[]
+            for domain in ("source","target"):
+                ids=rng.permutation(np.flatnonzero(z["train_domain"]==domain))
+                count=max(1,len(ids)//10)
+                training.extend(ids[count:])
+                calibration.extend(ids[:count])
+            a,b=np.asarray(training),np.asarray(calibration)
+            yield Cohort("dcase2026-official-eval",path.stem,z["train"][a],z["train"][b],z["test"],
+                         z["y"],z["ids"],z["train_ids"][a],z["train_ids"][b],z["domain"])
 
 
 def vibration_cohorts(root):

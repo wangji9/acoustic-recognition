@@ -1,0 +1,8 @@
+dataset = "dcase2026"
+experiment = "E4-concat-k4"
+model = "knn"
+feature = "beats_layers"
+channels = "beats_concat"
+k = 4
+feature_batch_size = 10
+note = "Refine small-k feature fusion around the neighboring Dev candidates."

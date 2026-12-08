@@ -1,0 +1,8 @@
+dataset = "dcase2026"
+experiment = "D2-spectral-subtraction-k1"
+model = "knn"
+feature = "beats_enhanced"
+channels = "spectral_subtraction"
+k = 1
+feature_batch_size = 6
+note = "Compare the same denoising frontend with the refined kNN budget."

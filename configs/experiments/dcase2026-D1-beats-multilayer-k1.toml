@@ -1,0 +1,8 @@
+dataset = "dcase2026"
+experiment = "D1-beats-multilayer-k1"
+model = "knn"
+feature = "beats_layers"
+channels = "beats_multilayer"
+k = 1
+feature_batch_size = 10
+note = "Refine feature comparisons at k=1 after the common k=5 matrix."

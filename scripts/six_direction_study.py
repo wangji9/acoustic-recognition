@@ -13,7 +13,7 @@ import tomllib
 SEEDS = (42, 13711, 2026)
 PREFIXES = ("E1", "E2", "E3", "E4", "E5", "E6", "D1", "D2", "D3", "D4", "D5")
 DIRECTIONS = {
-    "D1": ("D1-", "E2-beats-knn-k5", "logmel-knn-near", "eat-knn", "m2d-knn", "clap-knn"),
+    "D1": ("D1-", "E2-beats-knn-k5", "E2-beats-knn-k1", "logmel-knn-near", "eat-knn", "m2d-knn", "clap-knn"),
     "D2": ("D2-", "E4-", "E5-"),
     "D3": ("D3-", "E1-", "E2-", "E3-"),
     "D4": ("D4-", "E6-", "na-beats-patch-bank-level"),
@@ -111,7 +111,8 @@ def freeze(root, report):
     fusion = next(candidate for candidate in fusion_grid if candidate["name"] == numbered["E7"])
     controls = ["na-beats-condition-adapter-es100", "na-beats-masked-context-es100",
                 select(methods, ("D5-final-",)), select(methods, ("D2-noise-gate-",)),
-                select(methods, ("D2-spectral-subtraction", "D2-wiener", "D2-beamforming")),
+                select(methods, ("D2-spectral-subtraction", "D2-wiener", "D2-beamforming",
+                                 "D2-spectral-subtraction-k1", "D2-wiener-k1", "D2-beamforming-k1")),
                 select(methods, ("D3-",))]
     selected = dict.fromkeys([*(numbered[f"E{i}"] for i in range(1, 7)), *directions.values(),
                               *fusion["members"], *controls])

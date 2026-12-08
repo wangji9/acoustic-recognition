@@ -12,7 +12,8 @@ import torchaudio
 
 
 FEATURES = {"beats", "eat", "ced", "fisher", "encodec", "clap", "panns", "openbeats", "muq",
-            "qwen-omni-audio", "m2d", "audiomae-plusplus", "audioldm", "audioldm2", "wav2vec2", "unispeech"}
+            "qwen-omni-audio", "m2d", "audiomae-plusplus", "audioldm", "audioldm2", "tangoflux",
+            "wav2vec2", "unispeech"}
 
 
 @lru_cache(maxsize=1)
@@ -56,7 +57,7 @@ def encoder(name, device):
         from muq import MuQ
         model = MuQ.from_pretrained(path)
     elif name == "m2d":
-        upstream = root.parent.parent / "upstream" / "m2d" / "m2d-master"
+        upstream = root.parent.parent / "upstream" / "m2d" / "m2d-0.4.0"
         sys.path.insert(0, str(upstream))
         from m2d.runtime_audio import RuntimeM2D
         model = RuntimeM2D(weight_file=str(path / "m2d_vit_base-80x608p16x16-221006-mr7_enconly" /
@@ -75,6 +76,11 @@ def encoder(name, device):
             sample_rate=16000, n_fft=1024, hop_length=160, n_mels=64, power=1,
             norm="slaney", mel_scale="slaney",
         ).to(device)
+    elif name == "tangoflux":
+        from diffusers import AutoencoderOobleck
+        from safetensors.torch import load_file
+        model = AutoencoderOobleck()
+        model.load_state_dict(load_file(path / "vae.safetensors"))
     elif name in ("wav2vec2", "unispeech"):
         model = AutoModel.from_pretrained(path)
     else:
@@ -121,7 +127,7 @@ def pooled(model, processor, wave, feature, device):
         tokens, _, _ = model(wave, lengths, waveform_input=True)
         return tokens.mean(dim=1)
     if feature == "muq":
-        return model(wavs=resampler(24000, device)(wave)).last_hidden_state.mean(dim=1)
+        return model(resampler(24000, device)(wave), output_hidden_states=False).last_hidden_state.mean(dim=1)
     if feature in ("m2d", "audiomae-plusplus"):
         return model.get_scene_embeddings(wave)
     if feature in ("audioldm", "audioldm2"):
@@ -131,6 +137,9 @@ def pooled(model, processor, wave, feature, device):
         mel = F.pad(mel[..., :1024], (0, max(0, 1024 - mel.shape[-1])))
         latents = model.encode(mel.transpose(1, 2).unsqueeze(1)).latent_dist.mode()
         return latents.mean(dim=2).flatten(1)
+    if feature == "tangoflux":
+        waveform = resampler(44100, device)(wave).unsqueeze(1).expand(-1, 2, -1)
+        return model.encode(waveform).latent_dist.mode().mean(dim=-1)
     if feature in ("wav2vec2", "unispeech"):
         centered = wave - wave.mean(dim=-1, keepdim=True)
         normalized = centered / (centered.square().mean(dim=-1, keepdim=True) + 1e-7).sqrt()

@@ -75,4 +75,6 @@ PYTHONPATH="$PWD/src" python scripts/web_server.py --host 0.0.0.0 --port 13003
 
 [公开音频骨干对照和时序模型训练预算](docs/dcase2026-public-models.md)。
 
+[DCASE 2026 时序范式、输入输出和锁定评估](docs/dcase2026-temporal-paradigms.md)。
+
 [历史官方 AE、训练监控与声学分析说明](docs/legacy-monitor.md)。

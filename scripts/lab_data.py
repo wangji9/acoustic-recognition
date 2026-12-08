@@ -21,12 +21,12 @@ LEGACY_METHODS = {
 PARADIGM_TEX = {
     "多尺度与分数融合": "Score fusion",
     "扩散建模": "Diffusion",
-    "自回归预测": "Autoregression",
+    "自回归预测": "Causal AR",
     "双通道与噪声感知": "Paired audio",
     "自监督与域适配": "Self-supervised",
     "无监督分布与状态建模": "State / density",
     "原型、局部密度与记忆库": "Local memory",
-    "自编码与重构": "Reconstruction",
+    "自编码与重构": "Autoencoder",
     "历史监督与合训": "Historical",
     "冻结预训练表征": "Frozen features",
 }
@@ -356,8 +356,8 @@ def table_latex(table):
              r"Start is the first recorded attempt in UTC+8. "
              r"${}^{\dagger}$ marks historical joint Dev and Eval training.")
     lines = ["% Requires booktabs from the AAAI Author Kit."]
-    header = [r"\small", r"\setlength{\tabcolsep}{1.6pt}",
-              r"\begin{tabular}{llr" + "r" * (len(columns) + 2) + "}", r"\toprule",
+    header = [r"\small", r"\setlength{\tabcolsep}{1.2pt}",
+              r"\begin{tabular}{@{}p{.75in}p{1.28in}r" + "r" * (len(columns) + 2) + "@{}}", r"\toprule",
               "Paradigm & Method & Runs & " + " & ".join([*(latex_machine(column) for column in columns),
                                                "Time (s)", "First start"]) + newline, r"\midrule"]
     footer = [r"\bottomrule", r"\end{tabular}", r"\end{table*}", ""]
@@ -382,10 +382,6 @@ def table_latex(table):
         category = PARADIGM_TEX.get(paradigm, "Other") if previous != paradigm else ""
         previous = paradigm
         method = row["method"].replace(" (joint Dev/Eval)", "").replace("_", r"\_")
-        if len(method) > 28 and "-" in method and row["protocol"] == "section":
-            breaks = [position + 1 for position, char in enumerate(method) if char == "-"]
-            midpoint = min(breaks, key=lambda position: abs(len(method) / 2 - position))
-            method = r"\shortstack[l]{" + method[:midpoint] + r"\\" + method[midpoint:] + "}"
         if row["protocol"] == "joint":
             method += r"${}^{\dagger}$"
         cells = {**row["machines"], "Total": row["total"]}
@@ -405,6 +401,7 @@ def table_latex(table):
         run_time = f'{duration["mean"]:.1f}' if duration else "--"
         started = row["started_at"]
         start_cell = r"\shortstack[r]{" + started[:10] + r"\\" + started[11:19] + "}" if started else "--"
+        method = r"{\raggedright " + method + r"\par}"
         lines.append(" & ".join([category, method, str(row["n"]), *values, run_time, start_cell]) + newline)
     return "\n".join([*lines, *footer] if table["rows"] else lines)
 

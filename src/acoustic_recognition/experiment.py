@@ -16,6 +16,7 @@ import torch
 from .benchmark_data import filename_label, labels_from_names, sections
 from .evaluation import metrics_for_section, score_clips, summarize
 from .features import extract, select_channels
+from .progress import Progress, write_json
 from .training import fit_model
 from .validation import holdout
 
@@ -25,6 +26,7 @@ DEFAULTS = {
     "channels": "near", "k": 5, "validation_fraction": 0.1,
     "epochs": 0, "bottleneck": 16, "learning_rate": 0.001,
     "batch_size": 64, "feature_batch_size": 48, "note": "",
+    "reference": "none", "reference_weight": 0.25,
 }
 
 
@@ -35,27 +37,23 @@ def write_csv(path, rows):
         writer.writerows(rows)
 
 
-def write_json(path, value):
-    pending = path.with_suffix(".tmp")
-    pending.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    pending.replace(path)
-
-
-def section_features(paths, config, device, cache_file):
-    if cache_file is None:
-        features = extract(paths, config["feature"], device, config["feature_batch_size"])
-    elif cache_file.exists():
+def section_features(paths, config, device, cache_file, progress, phase, scope):
+    cached = cache_file is not None and cache_file.exists()
+    record = progress.features(phase, scope, cached)
+    if cached:
         features = np.load(cache_file)
+        record(len(paths), len(paths))
     else:
-        features = extract(paths, config["feature"], device, config["feature_batch_size"])
-        cache_file.parent.mkdir(parents=True, exist_ok=True)
-        pending = cache_file.with_suffix(f".{os.getpid()}.npy")
-        np.save(pending, features)
-        pending.replace(cache_file)
+        features = extract(paths, config["feature"], device, config["feature_batch_size"], record)
+        if cache_file is not None:
+            cache_file.parent.mkdir(parents=True, exist_ok=True)
+            pending = cache_file.with_suffix(f".{os.getpid()}.npy")
+            np.save(pending, features)
+            pending.replace(cache_file)
     return select_channels(features, config["channels"])
 
 
-def execute(config, run, data_root, cache_root, project, device, stage, keep_checkpoints):
+def execute(config, run, data_root, cache_root, project, device, stage, keep_checkpoints, progress):
     dataset, split = config["dataset"], config["split"]
     benchmark = list(sections(data_root, dataset, split))
     for section in benchmark:
@@ -69,11 +67,29 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
         if keep_checkpoints:
             checkpoints.mkdir()
         history, membership = [], []
-        for section in benchmark:
+        for index, section in enumerate(benchmark, 1):
+            scope = {"machine": section.machine, "section": section.number,
+                     "section_index": index, "section_total": len(benchmark)}
             train, val = holdout(section.train, config["validation_fraction"], config["seed"])
             features = section_features(section.train, config, device,
-                                        cache / f"{section.key}-train.npy" if cache else None)
-            state, losses = fit_model(features, train, val, config, device)
+                                        cache / f"{section.key}-train.npy" if cache else None,
+                                        progress, "train_features", scope)
+            progress.emit("train", **scope, current=0, total=config["epochs"] or len(train),
+                          unit="epoch" if config["epochs"] else "clip", train_clips=len(train),
+                          validation_clips=len(val))
+            state, losses = fit_model(
+                features, train, val, config, device,
+                lambda row: progress.emit("epoch", **scope, **row, current=row["epoch"],
+                                          total=config["epochs"], unit="epoch"),
+                lambda epoch: progress.emit("validate", **scope, current=epoch,
+                                            total=config["epochs"], unit="epoch"),
+            )
+            if config["model"] == "knn":
+                progress.emit("validate", **scope, current=0, total=len(val), unit="clip")
+                normal_scores = score_clips(features[val], state, config, device)
+                progress.emit("validation_scores", **scope, current=len(val), total=len(val), unit="clip",
+                              normal_score_mean=float(normal_scores.mean()),
+                              normal_score_p95=float(np.quantile(normal_scores, 0.95)))
             if keep_checkpoints:
                 torch.save(state, checkpoints / f"{section.key}.pt")
             if stage == "train-test":
@@ -84,6 +100,7 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
                                    "role": role, "file": section.train[index].relative_to(data_root).as_posix()}
                                   for index in indices)
             print(f"{section.key}: fit {len(train)} normal clips, {len(val)} validation clips", flush=True)
+            progress.emit("fitted", **scope, current=index, total=len(benchmark), unit="section")
         write_csv(run / "split_manifest.csv", membership)
         if history:
             write_csv(run / "history.csv", history)
@@ -92,12 +109,17 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
 
     references = labels_from_names(dataset, split, project)
     predictions, rows = [], []
-    for section in benchmark:
+    for index, section in enumerate(benchmark, 1):
+        scope = {"machine": section.machine, "section": section.number,
+                 "section_index": index, "section_total": len(benchmark)}
         test = section_features(section.test, config, device,
-                                cache / f"{section.key}-test.npy" if cache else None)
+                                cache / f"{section.key}-test.npy" if cache else None,
+                                progress, "test_features", scope)
         state = (torch.load(checkpoints / f"{section.key}.pt", map_location="cpu", weights_only=True)
                  if stage == "test" else fitted.pop(section.key))
+        progress.emit("score", **scope, current=0, total=len(section.test), unit="clip")
         scores = score_clips(test, state, config, device)
+        progress.emit("score", **scope, current=len(section.test), total=len(section.test), unit="clip")
         section_rows = []
         for path, score in zip(section.test, scores, strict=True):
             domain, label = (references[section.machine, path.name] if split == "eval"
@@ -108,6 +130,7 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
         metrics = metrics_for_section(section_rows, "mimii_due" if dataset == "mimii_due" else "dcase")
         rows.append({"machine": section.machine, "section": section.number, "clips": len(section.test),
                      "selected_epoch": state.get("best_epoch"), **metrics})
+        progress.emit("evaluate", **scope, **metrics, current=index, total=len(benchmark), unit="section")
         print(f"{section.key}: scored {len(section.test)} clips", flush=True)
     write_csv(run / "predictions.csv", predictions)
     write_csv(run / "metrics.csv", rows)
@@ -186,15 +209,20 @@ def main():
     device = torch.device(args.device)
     info = {**config, "id": run.name, "status": "running", "device": str(device),
             "torch": torch.__version__, "data_root": str(args.data_root.resolve()),
-            "keep_checkpoints": keep_checkpoints}
+            "keep_checkpoints": keep_checkpoints, "pid": os.getpid(), "stage": stage}
     write_json(run / "run.json", info)
+    progress = Progress(run)
+    progress.emit("started", stage=stage)
     print(f"Run: {run}", flush=True)
     try:
-        execute(config, run, args.data_root, args.cache_root, args.project, device, stage, keep_checkpoints)
+        execute(config, run, args.data_root, args.cache_root, args.project, device, stage,
+                keep_checkpoints, progress)
     except (Exception, KeyboardInterrupt) as exc:
+        progress.emit("failed", error=str(exc))
         write_json(run / "run.json", {**info, "status": "failed", "error": str(exc)})
         raise
     status = "trained" if stage == "train" else "complete"
+    progress.emit(status)
     write_json(run / "run.json", {**info, "status": status})
 
 

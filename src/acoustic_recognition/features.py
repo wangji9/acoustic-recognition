@@ -8,6 +8,7 @@ from math import gcd
 import numpy as np
 import soundfile as sf
 import torch
+import torch.nn.functional as F
 import torchaudio
 from scipy.signal import resample_poly
 
@@ -35,10 +36,11 @@ def read_audio(path):
 
 
 @torch.inference_mode()
-def extract(paths, feature, device, batch_size):
+def extract(paths, feature, device, batch_size, progress=lambda *_: None):
     mel = torchaudio.transforms.MelSpectrogram(
         sample_rate=16000, n_fft=1024, hop_length=320, n_mels=64,
-    ).to(device) if feature == "logmel" else None
+    ).to(device) if feature in ("logmel", "logmel_temporal") else None
+    progress(0, len(paths))
     noise_aware = feature.startswith("dcase2026_na")
     if noise_aware:
         encoder = noise_aware_encoder(feature, device)
@@ -60,14 +62,20 @@ def extract(paths, feature, device, batch_size):
                 wave = wave.reshape(-1, samples)
                 if encoder is None:
                     logmel = mel(wave).clamp_min(1e-8).log()
-                    embedding = torch.cat((logmel.mean(-1), logmel.std(-1)), dim=-1)
+                    if feature == "logmel_temporal":
+                        embedding = F.adaptive_avg_pool1d(logmel, 16).transpose(-1, -2)
+                    else:
+                        embedding = torch.cat((logmel.mean(-1), logmel.std(-1)), dim=-1)
                 else:
                     embedding = encoder(wave).mean(dim=1)
-                batches.append(embedding.reshape(clips_count, channels, -1).cpu())
+                batches.append(embedding.reshape(clips_count, channels, *embedding.shape[1:]).cpu())
+            progress(min(offset + batch_size, len(paths)), len(paths))
     return torch.cat(batches).numpy()
 
 
 def select_channels(features, channels):
+    if channels == "paired":
+        return features
     near = features[:, 0]
     if channels == "near":
         return near

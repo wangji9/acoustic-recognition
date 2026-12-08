@@ -1,0 +1,10 @@
+dataset = "dcase2026"
+experiment = "noise-reference-shift"
+model = "temporal_ae"
+feature = "logmel_temporal"
+channels = "paired"
+reference = "shifted"
+epochs = 80
+batch_size = 128
+feature_batch_size = 64
+note = "Within-clip circular shift of the far-channel bins."

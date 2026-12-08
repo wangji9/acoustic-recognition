@@ -1,0 +1,10 @@
+dataset = "dcase2026"
+experiment = "noise-reference-ae"
+model = "temporal_ae"
+feature = "logmel_temporal"
+channels = "paired"
+reference = "aligned"
+epochs = 80
+batch_size = 128
+feature_batch_size = 64
+note = "Synchronized far-conditioned prediction and residual reconstruction."

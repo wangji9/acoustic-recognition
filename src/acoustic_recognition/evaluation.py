@@ -1,16 +1,24 @@
 """Score clips independently of their labels and apply the benchmark protocol."""
 
 import numpy as np
+import torch
 from scipy.stats import hmean
 from sklearn.metrics import roc_auc_score
 
 from .models import dense_ae, knn
+from .models.noise_reference import NoiseReferenceAE
 
 
 def score_clips(features, state, config, device):
     normalized = (features - state["mean"].numpy()) / state["scale"].numpy()
     if config["model"] == "knn":
         return knn.predict(state["reference"].numpy(), normalized, config["k"])
+    if config["model"] == "temporal_ae":
+        model = NoiseReferenceAE(features.shape[-1], config["bottleneck"], config["reference"]).to(device)
+        model.load_state_dict(state["weights"])
+        model.eval()
+        with torch.inference_mode():
+            return model.scores(torch.from_numpy(normalized).to(device)).cpu().numpy()
     model = dense_ae.DenseAE(features.shape[1], config["bottleneck"]).to(device)
     model.load_state_dict(state["weights"])
     return dense_ae.predict(model, normalized, device)

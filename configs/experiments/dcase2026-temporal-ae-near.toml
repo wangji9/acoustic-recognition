@@ -1,0 +1,10 @@
+dataset = "dcase2026"
+experiment = "temporal-ae-near"
+model = "temporal_ae"
+feature = "logmel_temporal"
+channels = "paired"
+reference = "none"
+epochs = 80
+batch_size = 128
+feature_batch_size = 64
+note = "Matched control with 16 temporal bins and a near-channel bottleneck."

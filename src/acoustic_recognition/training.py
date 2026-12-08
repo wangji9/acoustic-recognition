@@ -1,17 +1,19 @@
 """Fit on normal clips and select neural checkpoints using normal validation."""
 
-from copy import deepcopy
-
-import numpy as np
 import torch
 from torch.utils.data import DataLoader
 
-from .models.dense_ae import DenseAE, predict
+from .models.dense_ae import DenseAE
+from .models.noise_reference import NoiseReferenceAE
 
 
-def fit_model(features, train, validation, config, device):
-    mean = features[train].mean(axis=0)
-    scale = features[train].std(axis=0).clip(min=1e-6)
+def fit_model(features, train, validation, config, device, on_epoch=lambda *_: None,
+              on_validate=lambda *_: None):
+    is_temporal = config["model"] == "temporal_ae"
+    stats_axes = (0, 2) if is_temporal else 0
+    normal = features[train]
+    mean = normal.mean(axis=stats_axes, keepdims=is_temporal)
+    scale = normal.std(axis=stats_axes, keepdims=is_temporal).clip(min=1e-6)
     normalized = (features - mean) / scale
     state = {"mean": torch.from_numpy(mean), "scale": torch.from_numpy(scale)}
     if config["model"] == "knn":
@@ -19,26 +21,45 @@ def fit_model(features, train, validation, config, device):
         return state, []
 
     torch.manual_seed(config["seed"])
-    model = DenseAE(features.shape[1], config["bottleneck"]).to(device)
+    model = (NoiseReferenceAE(features.shape[-1], config["bottleneck"], config["reference"])
+             if is_temporal else DenseAE(features.shape[1], config["bottleneck"])).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=config["learning_rate"])
-    batches = DataLoader(torch.from_numpy(normalized[train]),
-                         batch_size=config["batch_size"], shuffle=True,
-                         generator=torch.Generator().manual_seed(config["seed"]))
+    train_tensor = torch.from_numpy(normalized[train]).to(device)
+    validation_tensor = torch.from_numpy(normalized[validation]).to(device)
+    generator = torch.Generator().manual_seed(config["seed"])
+    loader = DataLoader(torch.from_numpy(normalized[train]), batch_size=config["batch_size"],
+                        shuffle=True, generator=generator) if not is_temporal else None
     history, best_loss = [], float("inf")
     for epoch in range(1, config["epochs"] + 1):
         model.train()
-        train_loss = 0.0
+        train_loss = torch.zeros((), device=device)
+        if is_temporal:
+            order = torch.randperm(len(train), generator=generator).to(device)
+            batches = (train_tensor[indices] for indices in order.split(config["batch_size"]))
+        else:
+            batches = (batch.to(device) for batch in loader)
         for batch in batches:
-            batch = batch.to(device)
-            optimizer.zero_grad()
-            loss = model.scores(batch).mean()
-            loss.backward()
+            optimizer.zero_grad(set_to_none=True)
+            if is_temporal:
+                errors, reference_loss = model.errors(batch)
+                loss = errors.mean()
+                objective = loss if reference_loss is None else loss + config["reference_weight"] * reference_loss
+            else:
+                loss = objective = model.scores(batch).mean()
+            objective.backward()
             optimizer.step()
-            train_loss += loss.item() * len(batch)
-        val_loss = float(np.mean(predict(model, normalized[validation], device)))
-        history.append({"epoch": epoch, "train_loss": train_loss / len(train),
-                        "validation_loss": val_loss})
+            train_loss += loss.detach() * len(batch)
+        on_validate(epoch)
+        model.eval()
+        with torch.no_grad():
+            errors = model.errors(validation_tensor)[0] if is_temporal else model.scores(validation_tensor)
+            val_loss = errors.mean().item()
+        row = {"epoch": epoch, "train_loss": train_loss.item() / len(train),
+               "validation_loss": val_loss}
+        history.append(row)
+        on_epoch(row)
         if val_loss < best_loss:
             best_loss = val_loss
-            state.update(best_epoch=epoch, weights=deepcopy(model.state_dict()))
+            state.update(best_epoch=epoch, weights={key: value.detach().to("cpu", copy=True)
+                                                   for key, value in model.state_dict().items()})
     return state, history

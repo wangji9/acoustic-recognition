@@ -1,0 +1,143 @@
+"""Calibrate multi-scale Dev scores and freeze the numbered Eval study."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+from statistics import mean
+import subprocess
+import sys
+import tomllib
+
+
+SEEDS = (42, 13711, 2026)
+PREFIXES = ("E1", "E2", "E3", "E4", "E5", "E6", "D1", "D2", "D3", "D4", "D5")
+DIRECTIONS = {
+    "D1": ("D1-", "E2-beats-knn-k5", "logmel-knn-near", "eat-knn", "m2d-knn", "clap-knn"),
+    "D2": ("D2-", "E4-", "E5-"),
+    "D3": ("D3-", "E1-", "E2-", "E3-"),
+    "D4": ("D4-", "E6-", "na-beats-patch-bank-level"),
+    "D5": ("D5-", "na-beats-condition-adapter-es100", "na-beats-masked-context-es100"),
+    "D6": ("E7-",),
+}
+
+
+def completed(root):
+    methods = {}
+    for path in sorted(root.glob("*/summary.json"), reverse=True):
+        info = json.loads(path.with_name("run.json").read_text(encoding="utf-8"))
+        if info["status"] != "complete":
+            continue
+        seed = info["seed"]
+        methods.setdefault(info["experiment"], {}).setdefault(seed, (path.parent, json.loads(path.read_text())))
+    return methods
+
+
+def select(methods, patterns):
+    eligible = [name for name, trials in methods.items() if all(seed in trials for seed in SEEDS)
+                and any(name.startswith(pattern) if pattern.endswith("-") else name == pattern
+                        for pattern in patterns)]
+    if not eligible:
+        raise RuntimeError(f"No three-seed Dev results for {patterns}")
+    return max(eligible, key=lambda name: (mean(methods[name][seed][1]["omega"] for seed in SEEDS),
+                                          mean(methods[name][seed][1]["pauc"] for seed in SEEDS), name))
+
+
+def ensure_validation(methods, method, seed):
+    trial = methods[method][seed][0]
+    if not (trial / "validation_scores.csv").is_file():
+        subprocess.run([sys.executable, "-u", "-m", "acoustic_recognition.experiment", "run",
+                        f"configs/experiments/dcase2026-{method}.toml", "--split", "dev", "--seed", str(seed)],
+                       check=True)
+
+
+def run_fusion_grid(root, report):
+    methods = completed(root)
+    global_name = select(methods, ("E5-",))
+    segment = select(methods, ("D4-segment-",))
+    frequency = select(methods, ("E6-",))
+    three = [global_name, segment, frequency]
+    patch = "na-beats-patch-bank-level"
+    four = [*three, patch]
+    grid = [
+        {"name": "D6-global-frequency-z", "members": [global_name, frequency], "normalization": "zscore"},
+        *[{"name": f"E7-multiscale-{norm}", "members": three, "normalization": norm}
+          for norm in ("p95", "zscore", "iqr", "quantile")],
+        *[{"name": f"E7-multiscale-{norm}-frequency", "members": three, "normalization": norm, "weights": [0.5, 1, 4]}
+          for norm in ("zscore", "iqr", "quantile")],
+        *[{"name": f"E7-multiscale-{norm}-patch", "members": four, "normalization": norm, "weights": [0.5, 1, 4, 0.5]}
+          for norm in ("zscore", "quantile")],
+    ]
+    output = report / "fusion-grid.json"
+    output.write_text(json.dumps(grid, indent=2) + "\n")
+    for seed in SEEDS:
+        for member in four:
+            ensure_validation(methods, member, seed)
+        for candidate in grid:
+            if seed in methods.get(candidate["name"], {}):
+                continue
+            command = [sys.executable, "-u", "-m", "acoustic_recognition.fusion", candidate["name"],
+                       *candidate["members"], "--split", "dev", "--seed", str(seed),
+                       "--normalization", candidate["normalization"]]
+            if "weights" in candidate:
+                command.extend(["--weights", *map(str, candidate["weights"])])
+            subprocess.run(command, check=True)
+
+
+def freeze(root, report):
+    methods = completed(root)
+    required = set()
+    for prefix in PREFIXES:
+        for path in Path("configs/experiments").glob(f"dcase2026-{prefix}-*.toml"):
+            required.add(tomllib.loads(path.read_text())["experiment"])
+    fusion_grid = json.loads((report / "fusion-grid.json").read_text())
+    required.update(candidate["name"] for candidate in fusion_grid)
+    missing = [method for method in sorted(required) if any(seed not in methods.get(method, {}) for seed in SEEDS)]
+    if missing:
+        raise RuntimeError(f"Still missing Dev runs for {', '.join(missing)}")
+
+    numbered = {"E0": "Official AE / MSE"}
+    numbered.update({f"E{i}": select(methods, (f"E{i}-",)) for i in range(1, 8)})
+    directions = {label: select(methods, patterns) for label, patterns in DIRECTIONS.items()}
+    fusion = next(candidate for candidate in fusion_grid if candidate["name"] == numbered["E7"])
+    controls = ["na-beats-condition-adapter-es100", "na-beats-masked-context-es100",
+                select(methods, ("D5-",)), select(methods, ("D2-noise-gate-",)),
+                select(methods, ("D2-spectral-subtraction", "D2-wiener", "D2-beamforming")),
+                select(methods, ("D3-",))]
+    selected = dict.fromkeys([*(numbered[f"E{i}"] for i in range(1, 7)), *directions.values(),
+                              *fusion["members"], *controls])
+    selected.pop(numbered["E7"])
+    groups = [[], [], []]
+    for method in selected:
+        with Path(f"configs/experiments/dcase2026-{method}.toml").open("rb") as stream:
+            feature = tomllib.load(stream).get("feature", "logmel")
+        group = (0 if feature in ("beats", "beats_layers", "beats_enhanced") else
+                 1 if feature.startswith("dcase2026_na") else 2)
+        groups[group].append(method)
+    active = [group for group in groups if group]
+    lines = [f"seeds = {list(SEEDS)}", "", "[eval]", f"groups = {json.dumps(active)}", "",
+             "[[fusion]]", f'name = {json.dumps(fusion["name"])}', 'method = "equal"',
+             f'members = {json.dumps(fusion["members"])}', f'normalization = {json.dumps(fusion["normalization"])}']
+    if "weights" in fusion:
+        lines.append(f'weights = {json.dumps(fusion["weights"])}')
+    (report / "frozen-eval.toml").write_text("\n".join(lines) + "\n")
+    for name, values in (("selected-numbered", numbered), ("direction-winners", directions)):
+        (report / f"{name}.json").write_text(json.dumps(values, indent=2) + "\n")
+    print(json.dumps({"numbered": numbered, "directions": directions}, indent=2))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("stage", choices=("fusion", "freeze"))
+    parser.add_argument("report", type=Path)
+    args = parser.parse_args()
+    args.report.mkdir(parents=True, exist_ok=True)
+    root = Path(os.environ["ACOUSTIC_RUN_ROOT"]) / "dcase2026" / "dev"
+    if args.stage == "fusion":
+        run_fusion_grid(root, args.report)
+    else:
+        freeze(root, args.report)
+
+
+if __name__ == "__main__":
+    main()

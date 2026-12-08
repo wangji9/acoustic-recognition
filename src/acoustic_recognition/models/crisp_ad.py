@@ -250,6 +250,17 @@ def fit(features,train,val,domains,config,device,on_epoch,on_validate,on_train,t
         stats=torch.cat([columns(model(x,anchors),state,config) for x in data[val].split(64)])
     lo,mid,hi=torch.quantile(stats,torch.tensor([.25,.50,.75],device=device),dim=0)
     state.update(calibration=mid,iqr=(hi-lo).clamp_min(.03))
+    if config.get("learn_score_weights"):
+        normal=data[val]
+        gen=torch.Generator(device=device).manual_seed(config["seed"]+500)
+        with torch.no_grad():
+            synthetic=[]
+            for family in range(6):
+                altered,_=mechanics(normal,width,gen,family)
+                raw=columns(model(altered,anchors),state,config)
+                synthetic.append((raw-mid)/state["iqr"])
+        reference=((stats-mid)/state["iqr"]).detach().clone()
+        state["score_weights"]=rank_weights(reference,torch.stack(synthetic),config["score_weights"])
     if "routing" in config:
         normal=data[val]
         gen=torch.Generator(device=device).manual_seed(config["seed"]+500)
@@ -260,6 +271,28 @@ def fit(features,train,val,domains,config,device,on_epoch,on_validate,on_train,t
             paired=[((s-mid)/state["iqr"])@weights/weights.sum() for s in (stats,probe)]
         state.update(evidence_router.fit(normal,altered,*paired,width,config["route_budget"]))
     return {k:v.cpu() if isinstance(v,torch.Tensor) else v for k,v in state.items()},history
+
+
+def rank_weights(normal,synthetic,initial):
+    enabled=torch.as_tensor(initial,device=normal.device)>0
+    prior=torch.as_tensor(initial,device=normal.device,dtype=normal.dtype)[enabled]
+    prior=prior/prior.sum()
+    logits=nn.Parameter(prior.log().clone())
+    optimizer=torch.optim.AdamW([logits],lr=.04)
+    for _ in range(80):
+        weights=logits.softmax(0)
+        original=normal[:,enabled]@weights
+        anomaly=synthetic[:,:,enabled]@weights
+        high_normal=original.topk(max(1,len(original)//10)).values.mean()
+        ranking=F.softplus(.4+original-anomaly).mean()
+        low_fpr=F.softplus(.15+high_normal-anomaly).mean()
+        loss=ranking+.15*low_fpr+.5*(weights-prior).square().sum()
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        optimizer.step()
+    result=torch.zeros(len(initial),device=normal.device)
+    result[enabled]=logits.detach().softmax(0)
+    return result
 
 
 @torch.inference_mode()
@@ -280,7 +313,7 @@ def evidence(features,state,config,device):
         if query.any():
             raw=columns(model(data[query],s["anchors"]),s,config)
             norm=(raw-s["calibration"])/s["iqr"]
-            weights=torch.as_tensor(config["score_weights"],device=device,dtype=norm.dtype)
+            weights=s.get("score_weights",torch.as_tensor(config["score_weights"],device=device,dtype=norm.dtype))
             refined=norm@weights/weights.sum()
             cheap[query]=refined if config.get("routing") in (None,"full") else .5*cheap[query]+.5*refined
         scores.append(cheap.cpu().numpy())

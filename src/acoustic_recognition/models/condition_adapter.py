@@ -26,7 +26,7 @@ def fit(features, train, validation, domains, config, device, on_epoch, on_valid
     source = [i for i in train if domains[i] == "source"]
     clusters = KMeans(n_clusters=config["conditions"], n_init=3, random_state=config["seed"])
     clusters.fit(aggregate[source].cpu().numpy())
-    targets = torch.as_tensor(clusters.predict(aggregate.cpu().numpy()), device=device)
+    targets = torch.as_tensor(clusters.predict(aggregate.cpu().numpy()), dtype=torch.long, device=device)
     train_features, train_labels = tensors[train], targets[train]
     val_features, val_labels = tensors[validation], targets[validation]
     model = ConditionAdapter(features.shape[-1], config["rank"]).to(device)

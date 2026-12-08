@@ -4,7 +4,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from .early_stopping import EarlyStopping
-from .models import conditional_tube, crisp_ad, flow_diffusion, paired_canonical
+from .models import conditional_tube, crisp_ad, flow_diffusion, normality_geometry, paired_canonical
 from .models.dense_ae import DenseAE
 from .models.noise_reference import NoiseReferenceAE
 from .models import (condition_adapter, masked_band, normal_adapter, reference_bank, switching_tokens,
@@ -15,6 +15,8 @@ from .models import intervention_metric, normal_transport, patch_learning, seman
 
 def fit_model(features, train, validation, config, device, on_epoch=lambda *_: None,
               on_validate=lambda *_: None, on_train=lambda *_: None, domains=None, conditions=None, teacher=None):
+    if config["model"]=="normality_geometry":
+        return normality_geometry.fit(features,train,validation,config,device)
     if config["model"] == "conditional_tube":
         return conditional_tube.fit(features,train,domains,config,device)
     if config["model"] == "crisp_ad":

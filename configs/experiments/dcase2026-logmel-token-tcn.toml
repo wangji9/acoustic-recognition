@@ -1,0 +1,9 @@
+dataset = "dcase2026"
+experiment = "logmel-token-tcn"
+model = "temporal_tokens"
+feature = "logmel_temporal"
+channels = "stereo_tokens"
+epochs = 18
+aggregation = "top_quarter"
+context = "tcn"
+note = "Dilated TCN with the same masks and inputs as the log-Mel Transformer."

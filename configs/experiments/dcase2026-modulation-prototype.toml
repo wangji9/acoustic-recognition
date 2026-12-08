@@ -1,0 +1,6 @@
+dataset = "dcase2026"
+experiment = "modulation-prototype"
+model = "prototype"
+feature = "envelope_modulation"
+channels = "near"
+note = "Near microphone amplitude-modulation spectrum across 16 carrier bands."

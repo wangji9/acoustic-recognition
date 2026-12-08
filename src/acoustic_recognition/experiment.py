@@ -29,6 +29,7 @@ DEFAULTS = {
     "reference": "none", "reference_weight": 0.25,
     "prototypes": 16, "components": 16, "prior_strength": 4,
     "density_strength": 0.5, "aggregation": "mean", "adapter_width": 96,
+    "context": "transformer", "position": True,
 }
 
 

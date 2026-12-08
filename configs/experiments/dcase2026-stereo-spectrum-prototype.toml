@@ -1,0 +1,6 @@
+dataset = "dcase2026"
+experiment = "stereo-spectrum-prototype"
+model = "prototype"
+feature = "stereo_spectral"
+channels = "near"
+note = "Joint near/far STFT amplitude difference and coherence."

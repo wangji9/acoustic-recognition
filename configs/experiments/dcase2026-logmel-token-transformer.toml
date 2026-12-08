@@ -1,0 +1,8 @@
+dataset = "dcase2026"
+experiment = "logmel-token-transformer"
+model = "temporal_tokens"
+feature = "logmel_temporal"
+channels = "stereo_tokens"
+epochs = 18
+aggregation = "top_quarter"
+note = "Masked temporal prediction of near and near-minus-far log-Mel tokens."

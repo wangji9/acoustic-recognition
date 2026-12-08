@@ -1,0 +1,8 @@
+dataset = "dcase2026"
+experiment = "na-beats-time-prototype"
+model = "prototype"
+feature = "dcase2026_nabeats_seed0_time24"
+channels = "near"
+feature_batch_size = 18
+aggregation = "top_quarter"
+note = "Per-position temporal reference bank with top-quarter score pooling."

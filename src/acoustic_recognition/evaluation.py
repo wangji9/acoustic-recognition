@@ -5,7 +5,7 @@ import torch
 from scipy.stats import hmean
 from sklearn.metrics import roc_auc_score
 
-from .models import condition_adapter, dense_ae, knn, masked_band, reference_bank
+from .models import condition_adapter, dense_ae, knn, masked_band, reference_bank, temporal_tokens
 from .models.noise_reference import NoiseReferenceAE
 
 
@@ -14,6 +14,8 @@ def score_clips(features, state, config, device):
         return reference_bank.predict(features, state, config)
     if config["model"] == "masked_band":
         return masked_band.predict(features, state, config, device)
+    if config["model"] == "temporal_tokens":
+        return temporal_tokens.predict(features, state, config, device)
     if config["model"] == "condition_adapter":
         return condition_adapter.predict(features, state, config, device)
     normalized = (features - state["mean"].numpy()) / state["scale"].numpy()

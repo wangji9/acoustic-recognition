@@ -1,0 +1,9 @@
+dataset = "dcase2026"
+experiment = "na-beats-token-transformer"
+model = "temporal_tokens"
+feature = "dcase2026_nabeats_seed0_time24"
+channels = "near"
+epochs = 18
+feature_batch_size = 18
+aggregation = "top_quarter"
+note = "Temporal prediction of 24 paired NA-BEATs representations."

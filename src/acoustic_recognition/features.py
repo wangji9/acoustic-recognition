@@ -11,6 +11,7 @@ import torch
 import torch.nn.functional as F
 import torchaudio
 from scipy.signal import resample_poly
+from . import acoustic_views
 from .foundation import REPOSITORIES, representation
 
 
@@ -64,8 +65,10 @@ def extract(paths, feature, device, batch_size, progress=lambda *_: None):
     noise_aware = feature.startswith("dcase2026_na")
     frequency_grid = feature.endswith("_grid")
     rdp_only = feature.endswith("_rdpbands")
+    temporal_grid = feature.endswith("_time24")
     if noise_aware:
-        encoder = noise_aware_encoder(feature.removesuffix("_grid").removesuffix("_rdpbands"), device)
+        model_id = feature.removesuffix("_grid").removesuffix("_rdpbands").removesuffix("_time24")
+        encoder = noise_aware_encoder(model_id, device)
     elif feature == "dasheng":
         encoder = dasheng_encoder(device)
     else:
@@ -77,6 +80,9 @@ def extract(paths, feature, device, batch_size, progress=lambda *_: None):
             for _, group in groupby(clips, key=lambda clip: clip.shape):
                 wave = torch.from_numpy(np.stack(list(group))).to(device)
                 clips_count, channels, samples = wave.shape
+                if feature in acoustic_views.FEATURES:
+                    batches.append(acoustic_views.representation(wave, feature).cpu())
+                    continue
                 if feature in REPOSITORIES:
                     batches.append(representation(wave[:, 0], feature, device).cpu())
                     continue
@@ -84,6 +90,10 @@ def extract(paths, feature, device, batch_size, progress=lambda *_: None):
                     tokens = encoder(wave[:, 0], wave[:, 1])
                     if frequency_grid or rdp_only:
                         embedding = band_representations(tokens, encoder, rdp_only)
+                    elif temporal_grid:
+                        bands = 128 // encoder.patch_embedding.stride[1]
+                        time = tokens.reshape(len(tokens), -1, bands, tokens.shape[-1]).mean(dim=2)
+                        embedding = F.adaptive_avg_pool1d(time.transpose(1, 2), 24).transpose(1, 2)
                     else:
                         embedding = tokens.mean(dim=1)
                     batches.append(embedding[:, None].cpu())
@@ -113,7 +123,11 @@ def select_channels(features, channels):
         return near[:, views[channels]]
     if channels == "near":
         return near
+    if channels == "time_mean":
+        return near.mean(axis=1, keepdims=True)
     far = features[:, 1]
+    if channels == "stereo_tokens":
+        return np.concatenate((near, near - far), axis=-1)
     if channels == "far":
         return far
     if channels == "difference":

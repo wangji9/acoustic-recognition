@@ -1,0 +1,6 @@
+dataset = "dcase2026"
+experiment = "spectrum-prototype"
+model = "prototype"
+feature = "spectral_profile"
+channels = "near"
+note = "Linear-frequency mean and variation, near microphone."

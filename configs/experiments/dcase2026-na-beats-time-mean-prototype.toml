@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "na-beats-time-mean-prototype"
+model = "prototype"
+feature = "dcase2026_nabeats_seed0_time24"
+channels = "time_mean"
+feature_batch_size = 18
+note = "Global temporal mean of the same frozen NA-BEATs tokens."

@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 
 import numpy as np
+from sklearn.linear_model import Ridge
 
 from .evaluation import metrics_for_section, summarize
 from .experiment import write_csv
@@ -48,7 +49,31 @@ def latest(root, name, seed, require_validation=False):
     raise FileNotFoundError(f"No completed inputs for {name}, seed {seed}, under {root}")
 
 
-def fuse(run, members, method, progress, normalization="p95", fixed_weights=None, influence=1.0):
+def routed_scores(validation, test, weights, budget, adaptive, seed):
+    """Replay a two-stage frequency/physical detector using archived independent branches."""
+    cheap=weights[:-1]/weights[:-1].sum()
+    def context(branches):
+        coarse=cheap @ branches[:-1]
+        disagreement=np.abs(branches[0]-branches[1])
+        return coarse,np.stack((np.abs(coarse),disagreement,disagreement**2),axis=1)
+    baseline,x=context(validation)
+    score,xt=context(test)
+    if adaptive:
+        target=np.log1p(np.abs(validation[-1]-baseline))
+        router=Ridge(alpha=4).fit(x,target)
+        trigger=np.quantile(router.predict(x),1-budget)
+        val_mask=router.predict(x)>trigger
+        test_mask=router.predict(xt)>trigger
+    else:
+        rng=np.random.default_rng(seed)
+        val_mask=rng.permutation(len(baseline))<round(budget*len(baseline))
+        test_mask=rng.permutation(len(score))<round(budget*len(score))
+    baseline=np.where(val_mask,weights@validation,baseline)
+    score=np.where(test_mask,weights@test,score)
+    return score,baseline,test_mask
+
+
+def fuse(run, members, method, progress, normalization="p95", fixed_weights=None, influence=1.0,seed=42):
     tables = [read_predictions(path / "predictions.csv") for path in members]
     if any(table.keys() != tables[0].keys() for table in tables[1:]):
         raise ValueError("Fusion members scored different recordings")
@@ -70,8 +95,8 @@ def fuse(run, members, method, progress, normalization="p95", fixed_weights=None
             scales = list(zip(np.zeros(len(p95)), p95, strict=True))
         else:
             files = [bank[machine, section] for bank in references]
-            if method in ("bounded", "positive") and any(bank.keys() != files[0].keys() for bank in files[1:]):
-                raise ValueError("Bounded fusion requires the same normal-validation clips in each branch")
+            if method in ("bounded","positive","route_adaptive","route_fixed") and any(bank.keys()!=files[0].keys() for bank in files[1:]):
+                raise ValueError("Conditional fusion requires matched normal-validation clips")
             anchors = [np.array([bank[key] for key in sorted(bank)]) for bank in files]
             calibrated = [calibrate(branch, bank, normalization) for branch, bank in zip(raw, anchors, strict=True)]
             normalized = np.stack([values for values, _, _ in calibrated])
@@ -80,7 +105,10 @@ def fuse(run, members, method, progress, normalization="p95", fixed_weights=None
         matched = normalization != "p95" and all(bank.keys()==files[0].keys() for bank in files[1:])
         if matched:
             validation = np.stack([calibrate(bank,bank,normalization)[0] for bank in anchors])
-        if method in ("bounded", "positive"):
+        routed=method in ("route_adaptive","route_fixed")
+        if routed:
+            scores,valid_score,selected=routed_scores(validation,normalized,weights,influence,method=="route_adaptive",seed)
+        elif method in ("bounded", "positive"):
             gaps = validation[1:] - validation[0]
             caps[1:] = np.maximum(np.quantile(np.abs(gaps), 0.8, axis=1) * influence, 1e-8)
             differences = normalized[1:] - normalized[0]
@@ -93,15 +121,20 @@ def fuse(run, members, method, progress, normalization="p95", fixed_weights=None
             if method in ("bounded","positive"):
                 diffs = np.maximum(gaps,0) if method=="positive" else gaps
                 valid_score=validation[0]+weights[1:] @ (caps[1:,None]*np.tanh(diffs/caps[1:,None]))
-            else:
+            elif not routed:
                 valid_score=weights @ validation
             validation_rows.extend(dict(machine=machine,section=section,file=filename,
                                         domain=filename.split("_")[2],score=float(score))
                                    for filename,score in zip(sorted(files[0]),valid_score,strict=True))
         rows = [{**tables[0][key], "label": int(tables[0][key]["label"]), "score": float(score)}
                 for key, score in zip(keys, scores, strict=True)]
+        if routed:
+            for row,decision in zip(rows,selected,strict=True):
+                row["refined"]=int(decision)
         predictions.extend(rows)
         measured = metrics_for_section(rows, "dcase")
+        if routed:
+            measured["refined_fraction"]=float(selected.mean())
         metrics.append({"machine": machine, "section": section, "clips": len(rows), **measured})
         parameters.extend({"machine": machine, "section": section, "member": path.name,
                            "validation_mean": float(avg), "validation_p95": float(quantile),
@@ -121,8 +154,8 @@ def fuse(run, members, method, progress, normalization="p95", fixed_weights=None
 
 
 def run_fusion(name, members, split, seed, *, method="equal", normalization="p95", weights=None, influence=1.0):
-    if method in ("bounded", "positive") and normalization == "p95":
-        raise ValueError("Bounded influence requires raw normal-validation scores")
+    if method in ("bounded","positive","route_adaptive","route_fixed") and normalization == "p95":
+        raise ValueError("Conditional fusion requires raw normal-validation scores")
     root = Path(os.getenv("ACOUSTIC_RUN_ROOT", "artifacts/research/runs")) / "dcase2026" / split
     members = [latest(root, member, seed, require_validation=normalization != "p95") for member in members]
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
@@ -139,7 +172,7 @@ def run_fusion(name, members, split, seed, *, method="equal", normalization="p95
     progress.emit("started")
     print(f"Run: {run}", flush=True)
     try:
-        fuse(run, members, method, progress, normalization, weights, influence)
+        fuse(run, members, method, progress, normalization, weights, influence, seed)
     except (Exception, KeyboardInterrupt) as exc:
         progress.emit("failed", error=str(exc))
         write_json(run / "run.json", {**info, "status": "failed", "error": str(exc)})
@@ -155,7 +188,7 @@ def main():
     parser.add_argument("members", nargs="+")
     parser.add_argument("--split", required=True, choices=("dev", "eval"))
     parser.add_argument("--seed", required=True, type=int)
-    parser.add_argument("--method", choices=("equal", "relative_spread", "bounded", "positive"), default="equal")
+    parser.add_argument("--method", choices=("equal", "relative_spread", "bounded", "positive","route_adaptive","route_fixed"), default="equal")
     parser.add_argument("--normalization", choices=("p95", "zscore", "iqr", "quantile"), default="p95")
     parser.add_argument("--weights", nargs="+", type=float)
     parser.add_argument("--influence", type=float, default=1.0)

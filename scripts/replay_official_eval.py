@@ -14,6 +14,7 @@ import numpy as np
 
 from acoustic_recognition.benchmark_data import labels_from_names, sections
 from acoustic_recognition.evaluation import metrics_for_section, summarize
+from acoustic_recognition.experiment import DEFAULTS
 from acoustic_recognition.fusion import run_fusion
 from lab_data import normal_reference_scores, read_csv, read_json
 from report_six_directions import save
@@ -56,7 +57,7 @@ def training_config(path):
     if c["model"]=="fusion":
         return {**fusion_options(c),"members":members(c),"model":"fusion"}
     # Epoch budget is a training parameter and must match even when run metadata differs.
-    return {k:v for k,v in c.items() if k not in PROVENANCE or k=="epochs"}
+    return {k:v for k,v in {**DEFAULTS,**c}.items() if k not in PROVENANCE or k=="epochs"}
 
 
 def available(dev,off,keys,require_same=True):
@@ -223,8 +224,9 @@ def latex_leaderboard(output,rows,view,fields):
     nl=r" \\"
     def line(items):
         return " & ".join(items)+nl
-    preamble=[r"\begin{landscape}",r"\scriptsize",r"\setlength{\tabcolsep}{2pt}",
-              r"\begin{longtable}{@{}p{4.1cm}c"+"r"*len(columns)+r"@{}}",
+    font=r"\tiny" if view=="domains" else r"\scriptsize"
+    preamble=[r"% Requires booktabs, longtable, pdflscape.",r"\begin{landscape}",font,r"\setlength{\tabcolsep}{1.5pt}",
+              r"\begin{longtable}{@{}p{3.7cm}c"+"r"*len(columns)+r"@{}}",
               r"\caption{DCASE 2026 Task 2. "+descriptions[view]+r" (\%).}"+nl,
               r"\toprule",line(top),"".join(rules),line(middle),line(bottom),r"\midrule",r"\endfirsthead",
               r"\toprule",line(top),"".join(rules),line(middle),line(bottom),r"\midrule",r"\endhead",

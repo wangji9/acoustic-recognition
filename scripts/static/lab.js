@@ -427,6 +427,7 @@ async function refreshTable() {
   try {
     const data = await json(url);
     if (token !== generation) return;
+    byId("numberedReports").hidden = !data.report_ready;
     const container = byId("paperTable");
     if (!data.rows.length) {
       container.replaceChildren(make("div", study === "numbered" ? "此划分暂无已锁定且完成的 E0–E7 结果。" : "此划分暂无已完成实验。", "empty"));

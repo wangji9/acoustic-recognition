@@ -38,6 +38,7 @@ LOGS_DIR = PROJECT / "logs"
 RUNNER_LOG = LOGS_DIR / "train-runner.log"
 STATIC_DIR = SCRIPTS_DIR / "static"
 GPU_HISTORY = Path(os.getenv("ACOUSTIC_GPU_HISTORY", RESEARCH_RUNS.parent / "logs/gpu"))
+NUMBERED_REPORT = RESEARCH_RUNS.parent / "reports/aaai-six-directions"
 
 for d in (WORK, DATASETS_ART, EXP_ART, SOTA_ART, LOGS_DIR):
     d.mkdir(parents=True, exist_ok=True)
@@ -176,7 +177,7 @@ def lab_table(dataset: Literal["dcase2026", "dcase2025", "mimii_due"] = "dcase20
         raise HTTPException(status_code=422, detail="Unknown metric")
     table = lab_data.paper_rows(lab_items(), dataset, split, metric)
     if study == "numbered" and dataset == "dcase2026":
-        manifest = RESEARCH_RUNS.parent / "reports/aaai-six-directions/selected-numbered.json"
+        manifest = NUMBERED_REPORT / "selected-numbered.json"
         methods = lab_data.read_json(manifest, {})
         labels = {name: number for number, name in methods.items()}
         rows = [row for row in table["rows"] if row["method"] in labels]
@@ -185,11 +186,21 @@ def lab_table(dataset: Literal["dcase2026", "dcase2025", "mimii_due"] = "dcase20
             if not row["method"].startswith(number):
                 row["method"] = f'{number} / {row["method"]}'
         table["rows"] = rows
+        table["report_ready"] = (NUMBERED_REPORT / "numbered-and-direction-metrics.csv").is_file()
     if format in ("csv", "tex"):
         body = lab_data.table_csv(table) if format == "csv" else lab_data.table_latex(table)
         return Response(body, media_type="text/csv" if format == "csv" else "application/x-tex",
                         headers={"Content-Disposition": f'attachment; filename="acoustic-results.{format}"'})
     return table
+
+
+@app.get("/api/lab/numbered/{filename}")
+def numbered_report(filename: Literal["numbered-and-direction-metrics.csv", "metrics-per-machine-and-seed.csv",
+                                      "selected-training-convergence.csv", "input-output-audit.csv"]):
+    path = NUMBERED_REPORT / filename
+    if not path.is_file():
+        raise HTTPException(status_code=404)
+    return FileResponse(path, media_type="text/csv", filename=filename)
 
 
 @app.get("/research")

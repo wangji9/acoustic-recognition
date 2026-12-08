@@ -71,4 +71,6 @@ PYTHONPATH="$PWD/src" python scripts/web_server.py --host 0.0.0.0 --port 13003
 
 [DCASE 2026 第一轮基础模型对照、消融与独立评估](docs/aaai-round1.md)。
 
+[DCASE 2026 E0–E7 与六个研究方向](docs/dcase2026-six-directions.md)。
+
 [历史官方 AE、训练监控与声学分析说明](docs/legacy-monitor.md)。

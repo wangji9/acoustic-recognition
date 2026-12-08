@@ -37,11 +37,10 @@ let chartSeries = [];
 let lossHitTest = null;
 let followActive = true;
 let followCurve = true;
-let runSamples = [], paperData = null;
+let runSamples = [];
 let generation = 0;
 let visibleRunSignature = "";
 let completedSignature = null;
-const openParadigms = new Set();
 
 async function json(url) {
   const response = await fetch(url, {cache: "no-store"});
@@ -242,12 +241,20 @@ async function refreshGpuReplay() {
   if (key === selected) gpuView();
 }
 
+function drawLoss() {
+  lossHitTest = chartSeries.length ? matlabLossPlot(byId("lossPlot"), chartSeries) : null;
+}
+
 function lossView() {
   const run = detail?.run;
   chartSeries = detail?.curves[byId("curve").value] || [];
   const latest = chartSeries.at(-1);
-  lossHitTest = null;
   byId("trainingCurve").hidden = !latest;
+  byId("trainingStatus").hidden = !run || Boolean(latest);
+  drawLoss();
+  if (run && !latest) {
+    put("trainingStatus", run.status === "running" && run.epochs ? "等待首轮损失" : "此运行无训练曲线");
+  }
   if (!latest) return;
   const fitted = detail?.training?.[byId("curve").value];
   const best = chartSeries.reduce((lowest, row) => row.validation_loss < lowest.validation_loss ? row : lowest);
@@ -255,7 +262,6 @@ function lossView() {
   put("lossReadout", ["已训练 " + latest.epoch + (run?.epochs ? " / " + run.epochs : "") + " 轮",
     "最低验证损失在第 " + (fitted?.selected_epoch ?? best.epoch) + " 轮", stopping,
     latest.train_loss.toPrecision(4) + " / " + latest.validation_loss.toPrecision(4)].filter(Boolean).join(" · "));
-  lossHitTest = matlabLossPlot(byId("lossPlot"), chartSeries);
 }
 
 function cellRow(parent, values, element = "td") {
@@ -406,10 +412,6 @@ function paperParadigms(rows) {
   return groups;
 }
 
-function updateFoldButton(groups) {
-  put("paperFoldAll", [...groups.keys()].every(label => openParadigms.has(label)) ? "折叠全部" : "展开全部");
-}
-
 function renderPaper(data) {
   const columns = [...data.machines, "Total"];
   const groups = paperParadigms(data.rows);
@@ -426,68 +428,38 @@ function renderPaper(data) {
   for (const [paradigm, rows] of groups) {
     const body = table.createTBody();
     body.className = "paradigm-body";
-    const control = make("button", paradigm, "paradigm-toggle");
-    control.type = "button";
-    function renderGroup() {
-      body.replaceChildren();
-      const open = openParadigms.has(paradigm);
-      const category = make("th", null, "paradigm-cell");
-      category.scope = "rowgroup";
-      category.rowSpan = open ? rows.length : 1;
-      control.setAttribute("aria-expanded", String(open));
-      category.append(control);
-      if (!open) {
-        const tr = body.insertRow();
-        const empty = make("td");
-        empty.colSpan = columns.length + 4;
-        empty.setAttribute("aria-hidden", "true");
-        tr.append(category, empty);
-        return;
+    const category = make("th", paradigm, "paradigm-cell");
+    category.scope = "rowgroup";
+    category.rowSpan = rows.length;
+    rows.forEach((row, index) => {
+      const formatted = row.method.replace(" (joint Dev/Eval)", " †");
+      const tr = cellRow(body, [names[formatted] || formatted, row.n]);
+      tr.firstChild.className = "method";
+      tr.firstChild.title = protocols[row.protocol] || row.protocol;
+      if (!index) tr.prepend(category);
+      const cells = {...row.machines, Total: row.total};
+      for (const column of columns) {
+        const cell = cells[column];
+        const output = cell ? cell.mean.toFixed(2) + (cell.std == null ? "" : " ± " + cell.std.toFixed(2)) : "—";
+        const td = make("td");
+        if (row.protocol === "section" && cell && best[column] === cell.mean) td.append(make("strong", output));
+        else td.textContent = output;
+        tr.append(td);
       }
-      rows.forEach((row, index) => {
-        const formatted = row.method.replace(" (joint Dev/Eval)", " †");
-        const tr = cellRow(body, [names[formatted] || formatted, row.n]);
-        tr.firstChild.className = "method";
-        tr.firstChild.title = protocols[row.protocol] || row.protocol;
-        if (!index) tr.prepend(category);
-        const cells = {...row.machines, Total: row.total};
-        for (const column of columns) {
-          const cell = cells[column];
-          const output = cell ? cell.mean.toFixed(2) + (cell.std == null ? "" : " ± " + cell.std.toFixed(2)) : "—";
-          const td = make("td");
-          if (row.protocol === "section" && cell && best[column] === cell.mean) td.append(make("strong", output));
-          else td.textContent = output;
-          tr.append(td);
-        }
-        const duration = row.runtime_seconds;
-        const timeCell = make("td", duration ? duration.mean.toFixed(1) : "—");
-        if (duration) timeCell.title = duration.n + " 次计时" + (duration.std == null ? "" : " · 标准差 " + duration.std.toFixed(1) + " 秒");
-        tr.append(timeCell);
-        const start = row.started_at;
-        const startCell = make("td", start ? start.slice(0, 19).replace("T", " ") : "—");
-        if (start) startCell.title = start;
-        tr.append(startCell);
-      });
-    }
-    control.addEventListener("click", () => {
-      if (openParadigms.has(paradigm)) openParadigms.delete(paradigm);
-      else openParadigms.add(paradigm);
-      renderGroup();
-      updateFoldButton(groups);
-      control.focus({preventScroll: true});
+      const duration = row.runtime_seconds;
+      const timeCell = make("td", duration ? duration.mean.toFixed(1) : "—");
+      if (duration) timeCell.title = duration.n + " 次计时" + (duration.std == null ? "" : " · 标准差 " + duration.std.toFixed(1) + " 秒");
+      tr.append(timeCell);
+      const start = row.started_at;
+      const startCell = make("td", start ? start.slice(0, 19).replace("T", " ") : "—");
+      if (start) startCell.title = start;
+      tr.append(startCell);
     });
-    renderGroup();
   }
   const container = byId("paperTable");
   const left = container.scrollLeft;
-  const focused = container.contains(document.activeElement) ? document.activeElement.textContent : null;
   container.replaceChildren(table);
   container.scrollLeft = left;
-  if (focused) {
-    const control = [...table.querySelectorAll(".paradigm-toggle")].find(button => button.textContent === focused);
-    control?.focus({preventScroll: true});
-  }
-  updateFoldButton(groups);
 }
 
 async function refreshTable() {
@@ -505,8 +477,6 @@ async function refreshTable() {
     byId("numberedReports").hidden = study !== "numbered" || !data.report_ready;
     byId("temporalReports").hidden = study !== "temporal" || !data.report_ready;
     const container = byId("paperTable");
-    paperData = data;
-    byId("paperFoldAll").hidden = !data.rows.length;
     if (!data.rows.length) {
       container.replaceChildren(make("div", study === "numbered" ? "此划分暂无已锁定且完成的 E0–E7 结果。" : "此划分暂无已完成实验。", "empty"));
       return;
@@ -521,23 +491,14 @@ byId("search").addEventListener("input", runList);
 byId("scope").addEventListener("change", runList);
 byId("curve").addEventListener("change", () => { followCurve = false; lossView(); });
 byId("gpuMode").addEventListener("change", refreshGpuReplay);
-byId("paperFoldAll").addEventListener("click", () => {
-  if (!paperData?.rows.length) return;
-  const groups = [...paperParadigms(paperData.rows).keys()];
-  if (groups.every(label => openParadigms.has(label))) {
-    for (const label of groups) openParadigms.delete(label);
-  } else {
-    for (const label of groups) openParadigms.add(label);
-  }
-  renderPaper(paperData);
-});
 for (const id of ["dataset", "split", "metric", "paperStudy"]) byId(id).addEventListener("change", refreshTable);
 byId("lossPlot").addEventListener("pointermove", event => {
   const point = lossHitTest?.(event.offsetX);
   if (point) put("lossReadout", "第 " + point.epoch + " 轮 · " + point.train_loss.toPrecision(4)
     + " / " + point.validation_loss.toPrecision(4));
 });
-window.addEventListener("resize", () => { lossView(); gpuView(); });
+new ResizeObserver(drawLoss).observe(byId("lossPlot"));
+window.addEventListener("resize", gpuView);
 async function poll() {
   await refreshOverview();
   setTimeout(poll, 2000);

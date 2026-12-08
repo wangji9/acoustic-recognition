@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DCASE 声学实验台</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/lab-ui/lab.css?v=6">
-  <script src="/lab-ui/lab.js?v=14" defer></script>
+  <link rel="stylesheet" href="/lab-ui/lab.css?v=7">
+  <script src="/lab-ui/lab.js?v=15" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -47,6 +47,7 @@
           <div class="now"><span id="phaseLabel"></span><span id="phaseCount" class="muted"></span></div>
           <progress id="phaseProgress" max="100" value="0" aria-label="训练进度"></progress>
         </div>
+        <p id="trainingStatus" class="training-status" hidden></p>
         <div id="trainingCurve" hidden>
           <div class="curve-head"><h3>训练 / 验证损失</h3><select id="curve" aria-label="选择机型曲线"></select></div>
           <canvas id="lossPlot" aria-label="训练与验证损失折线图"></canvas>
@@ -71,7 +72,7 @@
     </div>
     <section id="paper" class="panel paper">
       <div class="panel-head"><div><h2>论文对比表</h2><p class="muted">跨种子均值 ± 样本标准差，单位为 %</p></div>
-        <div class="actions"><button id="paperFoldAll" class="button" type="button">展开全部</button><a id="csvExport" class="button" href="#">CSV</a><a id="texExport" class="button primary" href="#">LaTeX</a></div>
+        <div class="actions"><a id="csvExport" class="button" href="#">CSV</a><a id="texExport" class="button primary" href="#">LaTeX</a></div>
       </div>
       <div class="filters">
         <label>数据集<select id="dataset"><option value="dcase2026">DCASE 2026</option><option value="dcase2025">DCASE 2025</option><option value="mimii_due">MIMII-DUE</option></select></label>

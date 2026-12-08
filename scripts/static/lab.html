@@ -7,7 +7,7 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/lab-ui/lab.css?v=7">
   <script src="/lab-ui/lab.js?v=18" defer></script>
-  <script src="/lab-ui/dev-iterations.js" defer></script>
+  <script src="/lab-ui/dev-iterations.js?v=2" defer></script>
   <link rel="stylesheet" href="/lab-ui/dev-iterations.css">
 </head>
 <body>
@@ -89,7 +89,7 @@
         <label>数据集<select id="dataset"><option value="dcase2026">DCASE 2026</option><option value="dcase2025">DCASE 2025</option><option value="mimii_due">MIMII-DUE</option></select></label>
         <label>划分<select id="split"><option value="dev">开发集</option><option value="eval">独立评估集</option></select></label>
         <label>指标<select id="metric"><option value="omega">Ω · 调和均值</option><option value="auc_source">Source AUC</option><option value="auc_target">Target AUC</option><option value="pauc">pAUC @ 0.1</option></select></label>
-        <label id="paperStudyFilter">实验范围<select id="paperStudy"><option value="all">全部方法</option><option value="numbered">E0–E7</option><option value="temporal">时序范式</option><option value="frequency">频带改进</option><option value="five">五个范式</option><option value="density">表征与工况消融</option></select></label>
+        <label id="paperStudyFilter">实验范围<select id="paperStudy"><option value="all">全部方法</option><option value="numbered">E0–E7</option><option value="temporal">时序范式</option><option value="frequency">频带改进</option><option value="five">五个范式</option><option value="density">表征与工况消融</option><option value="dev_iterations">Dev 迭代</option></select></label>
       </div>
       <div id="paperTable" class="scroll"></div>
       <div id="numberedReports" class="actions" hidden>

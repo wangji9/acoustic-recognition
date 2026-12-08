@@ -28,7 +28,7 @@ def results(path):
 
 @lru_cache(maxsize=512)
 def failures(path):
-    validation, examples = defaultdict(list), defaultdict(list)
+    validation, examples, groups = defaultdict(list), defaultdict(list), defaultdict(lambda: defaultdict(list))
     for row in read_csv(path / "validation_scores.csv"):
         validation[row["machine"]].append(float(row["score"]))
     thresholds = {m: float(np.quantile(x, .95)) for m, x in validation.items()}
@@ -36,12 +36,17 @@ def failures(path):
         m, score = row["machine"], float(row["score"])
         if m in thresholds:
             label = int(row["label"])
+            groups[m][row["domain"] + str(label)].append(score)
             margin = score - thresholds[m]
             if (margin > 0) != bool(label):
                 examples[m].append(dict(file=row["file"], domain=row["domain"], label=label, score=score,
                                         threshold=thresholds[m], margin=margin))
-    return {m: [max(group, key=lambda r: abs(r["margin"])) for label in (0, 1)
+    cases = {m: [max(group, key=lambda r: abs(r["margin"])) for label in (0, 1)
                 if (group := [r for r in rows if r["label"] == label])] for m, rows in examples.items()}
+    distribution = {m: dict(threshold=thresholds[m], groups={k: np.quantile(v, [.05,.25,.5,.75,.95]).tolist()
+                                                              for k,v in subsets.items()})
+                    for m, subsets in groups.items()}
+    return cases, distribution
 
 
 def snapshot(root, report):
@@ -62,7 +67,8 @@ def snapshot(root, report):
         seeds = [s for s in SEEDS if s in trials]
         entries = [results(trials[s]) for s in seeds]
         cells = {m: {k: mean(entry[0][m][k] for entry in entries) for k in METRICS} for m in entries[0][0]}
+        cases, distributions = failures(trials[seeds[0]])
         rows.append(dict(method=name, family=name.split("-")[0], previous=name in PREVIOUS, seeds=seeds,
                          total={k: mean(entry[1][k] for entry in entries) for k in METRICS}, cells=cells,
-                         examples=failures(trials[seeds[0]]), example_seed=seeds[0]))
+                         examples=cases, distributions=distributions, example_seed=seeds[0]))
     return dict(rows=rows, notes=read_json(report / "iteration-notes.json", []))

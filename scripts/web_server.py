@@ -183,7 +183,7 @@ def lab_domain_export(key: str):
 @app.get("/api/lab/table")
 def lab_table(dataset: Literal["dcase2026", "dcase2025", "mimii_due"] = "dcase2026",
               split: Literal["dev", "eval"] = "dev", metric: str = "omega", format: str = "json",
-              study: Literal["all", "numbered", "temporal", "frequency", "five", "density"] = "all"):
+              study: Literal["all", "numbered", "temporal", "frequency", "five", "density", "dev_iterations"] = "all"):
     if metric not in lab_data.METRICS:
         raise HTTPException(status_code=422, detail="Unknown metric")
     table = lab_data.paper_rows(lab_items(), dataset, split, metric)
@@ -205,6 +205,9 @@ def lab_table(dataset: Literal["dcase2026", "dcase2025", "mimii_due"] = "dcase20
         methods = {row["method"] for row in lab_data.read_csv(manifest) if row["split"] == split}
         table["rows"] = [row for row in table["rows"] if row["method"] in methods]
         table["report_ready"] = manifest.is_file()
+    if study == "dev_iterations":
+        methods = set(lab_iterations.PREVIOUS) | {f.stem for f in (DEV_PARADIGMS / "configs").glob("*.toml")}
+        table["rows"] = [row for row in table["rows"] if row["method"] in methods and split == "dev" and dataset == "dcase2026"]
     if format in ("csv", "tex"):
         body = lab_data.table_csv(table) if format == "csv" else lab_data.table_latex(table)
         return Response(body, media_type="text/csv" if format == "csv" else "application/x-tex",

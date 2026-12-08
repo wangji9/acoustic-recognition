@@ -221,10 +221,11 @@ async function refreshGpuReplay() {
 
 function lossView() {
   const run = detail?.run;
+  const referenceOnly = run?.model && !run.epochs && run.model !== "fusion";
   chartSeries = detail?.curves[byId("curve").value] || [];
   const latest = chartSeries.at(-1);
   featureTrace = false;
-  put("traceHeading", run?.model === "knn" ? "特征处理 / 正常验证" : "训练 / 验证损失");
+  put("traceHeading", referenceOnly ? "特征处理 / 正常验证" : "训练 / 验证损失");
   put("tracePrimary", "训练损失");
   put("traceSecondary", "验证损失");
   byId("traceSecondary").hidden = false;
@@ -236,13 +237,15 @@ function lossView() {
     if (validation) {
       put("lossEmpty", validation.machine + " · 正常验证分数均值 " + validation.normal_score_mean.toFixed(3)
         + " · P95 " + validation.normal_score_p95.toFixed(3));
-    } else if (run?.model === "knn") {
-      put("lossEmpty", "冻结编码器与 kNN 记录特征提取、正常验证和评估阶段。");
+    } else if (referenceOnly) {
+      put("lossEmpty", "冻结编码器记录特征提取、正常验证和评估阶段。");
+    } else if (run?.model === "fusion") {
+      put("lossEmpty", "基于正常验证分数校准各分支，再逐条融合测试分数。");
     } else {
       put("lossEmpty", "等待训练轮次写入。");
     }
     const latestFeatures = detail?.events.findLast(item => item.phase.endsWith("_features"));
-    if (run?.model === "knn" && latestFeatures) {
+    if (referenceOnly && latestFeatures) {
       chartSeries = detail.events.filter(item => item.section_index === latestFeatures.section_index
         && item.phase === latestFeatures.phase);
       featureTrace = true;
@@ -304,7 +307,7 @@ async function refreshRun() {
   const run = data.run;
   put("runTitle", names[run.experiment] || run.experiment);
   put("runMeta", [datasetNames[run.dataset], run.split, run.seed == null ? "历史记录" : "Seed " + run.seed,
-    run.epochs ? run.epochs + " 轮" : "冻结特征 / kNN"].join(" · "));
+    run.epochs ? run.epochs + " 轮" : run.model === "fusion" ? "分数融合" : "冻结特征 / 正常参考"].join(" · "));
   put("runBadge", statusLabels[run.status] || run.status);
   byId("runBadge").className = "badge " + run.status;
   const note = run.protocol === "joint" ? "历史合训。开发集与评估集机型的正常样本共同参与训练，曲线反映同一次训练。"
@@ -367,6 +370,10 @@ async function refreshRun() {
   const available = [];
   if (data.has_events) available.push(["events.jsonl", "事件日志"]);
   if (data.has_predictions) available.push(["metrics.csv", "机型指标 CSV"], ["predictions.csv", "逐条分数 CSV"]);
+  if (run.model === "fusion" && data.has_predictions) available.push(["calibration.csv", "融合权重 CSV"]);
+  if (run.model !== "fusion" && run.protocol === "section" && data.has_predictions) {
+    available.push(["split_manifest.csv", "训练验证清单"]);
+  }
   if (run.protocol === "section" && candidates.length && run.status === "complete") {
     available.push(["history.csv", "训练曲线 CSV"]);
   }

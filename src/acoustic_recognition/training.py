@@ -5,7 +5,7 @@ from torch.utils.data import DataLoader
 
 from .models.dense_ae import DenseAE
 from .models.noise_reference import NoiseReferenceAE
-from .models import masked_band, reference_bank
+from .models import condition_adapter, masked_band, reference_bank
 
 
 def fit_model(features, train, validation, config, device, on_epoch=lambda *_: None,
@@ -15,6 +15,9 @@ def fit_model(features, train, validation, config, device, on_epoch=lambda *_: N
     if config["model"] == "masked_band":
         return masked_band.fit(features, train, validation, config, device,
                                on_epoch, on_validate, on_train)
+    if config["model"] == "condition_adapter":
+        return condition_adapter.fit(features, train, validation, domains, config, device,
+                                     on_epoch, on_validate, on_train)
     is_temporal = config["model"] == "temporal_ae"
     stats_axes = (0, 2) if is_temporal else 0
     normal = features[train]

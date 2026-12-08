@@ -1,0 +1,13 @@
+dataset = "dcase2026"
+experiment = "na-beats-condition-adapter"
+model = "condition_adapter"
+feature = "dcase2026_nabeats_seed0_grid"
+channels = "bands"
+feature_batch_size = 12
+epochs = 40
+batch_size = 128
+learning_rate = 0.002
+rank = 32
+conditions = 12
+anchor_strength = 0.5
+note = "Zero-initialized low-rank residual, source-normal pseudo-conditions, geometry-preserving regularization and band prototypes."

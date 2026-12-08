@@ -195,7 +195,8 @@ def research_runs():
 
 @app.get("/api/research/{dataset}/{split}/{run_id}/{filename}")
 def research_csv(dataset: str, split: str, run_id: str, filename: str):
-    if filename not in ("metrics.csv", "predictions.csv", "history.csv", "split_manifest.csv", "events.jsonl"):
+    if filename not in ("metrics.csv", "predictions.csv", "history.csv", "split_manifest.csv", "events.jsonl",
+                        "calibration.csv"):
         raise HTTPException(status_code=404)
     path = (RESEARCH_RUNS / dataset / split / run_id / filename).resolve()
     if not path.is_relative_to(RESEARCH_RUNS.resolve()) or not path.is_file():

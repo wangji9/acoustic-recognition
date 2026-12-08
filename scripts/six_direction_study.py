@@ -59,6 +59,7 @@ def run_fusion_grid(root, report):
     three = [global_name, segment, frequency]
     patch = "na-beats-patch-bank-level"
     four = [*three, patch]
+    teacher = "na-beats-rdp4-teacher1"
     grid = [
         {"name": "D6-global-frequency-z", "members": [global_name, frequency], "normalization": "zscore"},
         *[{"name": f"E7-multiscale-{norm}", "members": three, "normalization": norm}
@@ -67,11 +68,16 @@ def run_fusion_grid(root, report):
           for norm in ("zscore", "iqr", "quantile")],
         *[{"name": f"E7-multiscale-{norm}-patch", "members": four, "normalization": norm, "weights": [0.5, 1, 4, 0.5]}
           for norm in ("zscore", "quantile")],
+        {"name": "E7-multiscale-zscore-strong-frequency", "members": three, "normalization": "zscore",
+         "weights": [0.25, 0.5, 6]},
+        *[{"name": f"E7-multiscale-{norm}-extra-checkpoint", "members": [*three, teacher],
+           "normalization": norm, "weights": [0.5, 1, 4, 4]}
+          for norm in ("zscore", "iqr", "quantile")],
     ]
     output = report / "fusion-grid.json"
     output.write_text(json.dumps(grid, indent=2) + "\n")
     for seed in SEEDS:
-        for member in four:
+        for member in (*four, teacher):
             ensure_validation(methods, member, seed)
         for candidate in grid:
             if seed in methods.get(candidate["name"], {}):
@@ -98,6 +104,9 @@ def freeze(root, report):
 
     numbered = {"E0": "Official AE / MSE"}
     numbered.update({f"E{i}": select(methods, (f"E{i}-",)) for i in range(1, 8)})
+    base = report / "selected-base.json"
+    if base.is_file() and any(numbered[label] != method for label, method in json.loads(base.read_text()).items()):
+        raise RuntimeError("The numbered selection differs from the base Eval lock")
     directions = {label: select(methods, patterns) for label, patterns in DIRECTIONS.items()}
     fusion = next(candidate for candidate in fusion_grid if candidate["name"] == numbered["E7"])
     controls = ["na-beats-condition-adapter-es100", "na-beats-masked-context-es100",

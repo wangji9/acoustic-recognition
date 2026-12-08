@@ -24,6 +24,14 @@ def audit(run, benchmark, official, data_root, features_root):
     files = read_rows(run / "predictions.csv")
     fusion = config["model"] == "fusion"
     membership = [] if fusion else read_rows(run / "split_manifest.csv")
+    validation_file = run / "validation_scores.csv"
+    if validation_file.is_file():
+        normal_scores = read_rows(validation_file)
+        expected_validation = {(row["machine"], row["section"], Path(row["file"]).name)
+                               for row in membership if row["role"] == "validation"}
+        assert len(normal_scores) == len(expected_validation), run
+        assert {(row["machine"], row["section"], row["file"]) for row in normal_scores} == expected_validation, run
+        assert np.isfinite([float(row["score"]) for row in normal_scores]).all(), run
     if fusion:
         identity = ("machine", "section", "file", "domain", "label")
         items = {tuple(row[key] for key in identity) for row in files}

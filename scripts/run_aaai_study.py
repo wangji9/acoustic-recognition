@@ -17,11 +17,14 @@ def main():
     with args.study.open("rb") as stream:
         study = tomllib.load(stream)
     root = Path(os.environ["ACOUSTIC_RUN_ROOT"]) / "dcase2026" / "eval"
+    raw_references = {member for item in study["fusion"] if item.get("normalization", "p95") != "p95"
+                      for member in item["members"]}
 
     def run(name, seed, command):
         for path in root.glob(f"*_{name}_s{seed}/run.json"):
             info = json.loads(path.read_text(encoding="utf-8"))
-            if info["experiment"] == name and info["status"] == "complete":
+            if (info["experiment"] == name and info["status"] == "complete"
+                    and (name not in raw_references or path.with_name("validation_scores.csv").is_file())):
                 print("Reuse", path.parent.name, flush=True)
                 return
         subprocess.run([sys.executable, "-u", "-m", *command, "--split", "eval", "--seed", str(seed)],

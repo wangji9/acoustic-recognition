@@ -1,0 +1,17 @@
+seeds = [42, 13711, 2026]
+
+[eval]
+groups = [
+  ["na-beats-rdp4-teacher1"],
+  ["na-beats-rdp4-teacher2"],
+]
+
+[[fusion]]
+name = "fusion-nabeats-three-teachers-equal"
+method = "equal"
+members = ["na-beats-bands-rdp4", "na-beats-rdp4-teacher1", "na-beats-rdp4-teacher2"]
+
+[[fusion]]
+name = "fusion-nabeats-three-teachers-relative_spread"
+method = "relative_spread"
+members = ["na-beats-bands-rdp4", "na-beats-rdp4-teacher1", "na-beats-rdp4-teacher2"]

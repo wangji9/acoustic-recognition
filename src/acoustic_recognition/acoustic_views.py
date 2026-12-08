@@ -1,11 +1,34 @@
 """Time, modulation and two-microphone spectral views of 16 kHz recordings."""
 
 import torch
+import torchaudio
 from torch.nn import functional as F
 
 
 FEATURES = {"waveform_envelope", "spectral_profile", "envelope_modulation", "stereo_spectral", "coherent_trajectory",
-            "stereo_periodograms"}
+            "stereo_periodograms", "stereo_cyclic_bands"}
+
+
+def cyclic_bands(wave):
+    """Carrier-band modulation amplitude and cross-microphone modulation phase."""
+    count, channels, length = wave.shape
+    windows = F.pad(wave, (0, -length % 4)).unflatten(-1, (4, -1))
+    spectra = torch.stft(windows.flatten(0, 2), 512, hop_length=64, window=torch.hann_window(512, device=wave.device),
+                         center=False, return_complex=True)
+    mel = torchaudio.functional.melscale_fbanks(257, 20, 8000, 128, 16000).to(wave.device)
+    carrier = mel.reshape(257, 8, 16).sum(-1)
+    envelope = (carrier.T @ spectra.abs().square()).clamp_min(1e-9).sqrt().unflatten(0, (count, channels, 4))
+    level = envelope.mean(-1, keepdim=True)
+    centered = envelope / level.clamp_min(1e-7) - 1
+    # One-second Welch windows give the same physical modulation bins across clip lengths.
+    frames = centered.unfold(-1, 250, 125)
+    mod = torch.fft.rfft(frames * torch.hann_window(250, device=wave.device), dim=-1)[..., 1:97]
+    power = mod.abs().square().mean(-2).clamp_min(1e-8)
+    cross = (mod[:, 0] * mod[:, 1].conj()).mean(-2) / power.prod(1).sqrt()
+    near, far = level.log().unbind(1)
+    content = (power[:, 0].log(), power[:, 1].log(), cross.real, cross.imag, near)
+    # The counterfactual keeps near sound and normalized modulation fixed while changing far gain.
+    return torch.stack([torch.cat((*content, far + gain), -1) for gain in (0., -0.69314718056)], 1)
 
 
 def coherent_trajectory(wave):
@@ -36,6 +59,8 @@ def coherent_trajectory(wave):
 
 
 def representation(wave, feature):
+    if feature == "stereo_cyclic_bands":
+        return cyclic_bands(wave)
     if feature == "stereo_periodograms":
         # Independent windows prevent a future frame from entering a past observation.
         chunks = F.pad(wave, (0, -wave.shape[-1] % 16)).unflatten(-1, (16, -1))

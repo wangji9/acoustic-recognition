@@ -137,6 +137,8 @@ def extract(paths, feature, device, batch_size, progress=lambda *_: None):
 
 
 def select_channels(features, channels):
+    if channels == "cyclic_near_power":
+        return features[:, 0, :, :, :96].mean(1)
     if channels == "segment_band_mean":
         return features[:, 0].mean(1)
     if channels == "paired":

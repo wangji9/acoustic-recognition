@@ -78,6 +78,16 @@ def patch_models():
         yield f"{family}-NA-BEATs-PatchMetric-{kind}", cfg
 
 
+def cyclic_models():
+    shared = dict(feature="stereo_cyclic_bands", channels="segment_band_mean", feature_batch_size=12)
+    yield "Control-CyclicSpectrum-NearPrototype", dict(shared, model="prototype", channels="cyclic_near_power")
+    yield "Control-CyclicSpectrum-StereoPrototype", dict(shared, model="prototype")
+    yield "Control-CyclicSpectrum-StereoLocalDensity", dict(shared, model="local_knn", k=3, density_strength=.75)
+    for policy in ("uniform", "adaptive"):
+        yield "P4-CyclicSpectrum-SpatialGain-" + policy, dict(shared, model="sequential_bands", components=12,
+              mixtures=8, policy=policy, query_budget=4, latent_band_domain=True)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
@@ -85,9 +95,11 @@ if __name__ == "__main__":
     stages = parser.add_mutually_exclusive_group()
     stages.add_argument("--transport", action="store_true")
     stages.add_argument("--patch", action="store_true")
+    stages.add_argument("--cyclic", action="store_true")
     args = parser.parse_args()
     root = Path(os.environ["ACOUSTIC_RUN_ROOT"]) / "dcase2026/dev"
-    candidates = patch_models() if args.patch else transported() if args.transport else variants()
+    candidates = (cyclic_models() if args.cyclic else patch_models() if args.patch
+                  else transported() if args.transport else variants())
     paths = configs(args.report, candidates)
     fits(root, paths, args.workers)
     save(args.report / "comparison.csv", report_rows(root, sorted(f.stem for f in (args.report / "configs").glob("*.toml"))))

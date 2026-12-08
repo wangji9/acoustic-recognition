@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "fisher-prototype"
+model = "prototype"
+feature = "fisher"
+channels = "near"
+feature_batch_size = 24
+note = "FISHER-small, sub-band embeddings. Frozen near-channel features and normal-only prototype scoring."

@@ -1,0 +1,119 @@
+"""Released DCASE-listed audio encoders with clip-level embedding output."""
+
+from functools import lru_cache
+import os
+from pathlib import Path
+
+import torch
+from torch.nn import functional as F
+import torchaudio
+
+
+FEATURES = {"beats", "eat", "ced", "fisher", "encodec", "clap", "panns", "openbeats", "muq", "qwen-omni-audio"}
+
+
+@lru_cache(maxsize=1)
+def encoder(name, device):
+    from transformers import (AutoConfig, AutoFeatureExtractor, AutoModel, AutoModelForAudioClassification,
+                              ClapAudioModelWithProjection, EncodecModel, WhisperFeatureExtractor)
+
+    root = Path(os.environ["ACOUSTIC_FOUNDATION_ROOT"])
+    path = root / name
+    processor = None
+    if name == "beats":
+        from nassl.feature_extraction_model.beats import FE_BEATs
+        model = FE_BEATs()
+    elif name == "eat":
+        from nassl.feature_extraction_model.eat import FE_EAT
+        model = FE_EAT()
+    elif name == "ced":
+        model = AutoModelForAudioClassification.from_pretrained(path, trust_remote_code=True).encoder
+        cfg = model.config
+        processor = torchaudio.transforms.MelSpectrogram(
+            sample_rate=16000, n_fft=cfg.n_fft, win_length=cfg.win_size, hop_length=cfg.hop_size,
+            f_min=cfg.f_min, f_max=cfg.f_max, n_mels=cfg.n_mels, center=cfg.center,
+        ).to(device)
+    elif name == "fisher":
+        model = AutoModel.from_pretrained(path, trust_remote_code=True)
+        processor = torchaudio.transforms.Spectrogram(n_fft=400, hop_length=160, power=1, center=False).to(device)
+    elif name == "encodec":
+        model = EncodecModel.from_pretrained(path).encoder
+    elif name == "clap":
+        model = ClapAudioModelWithProjection.from_pretrained(path)
+        processor = AutoFeatureExtractor.from_pretrained(path)
+    elif name == "panns":
+        from panns_inference.models import Cnn14
+        model = Cnn14(sample_rate=32000, window_size=1024, hop_size=320, mel_bins=64, fmin=50, fmax=14000,
+                      classes_num=527)
+        model.load_state_dict(torch.load(path / "cnn14.pth", map_location="cpu", weights_only=True)["model"])
+    elif name == "openbeats":
+        from openbeats.model import OpenBeats
+        model = OpenBeats.from_pretrained(str(path), device=device).encoder
+    elif name == "muq":
+        from muq import MuQ
+        model = MuQ.from_pretrained(path)
+    else:
+        from safetensors.torch import load_file
+        from transformers.models.qwen2_5_omni.modeling_qwen2_5_omni import Qwen2_5OmniAudioEncoder
+        path = root / "qwen-omni"
+        config = AutoConfig.from_pretrained(path).thinker_config.audio_config
+        config._attn_implementation = "sdpa"
+        model = Qwen2_5OmniAudioEncoder(config).to(dtype=torch.bfloat16)
+        model.load_state_dict(load_file(path / "audio.safetensors"))
+        processor = WhisperFeatureExtractor.from_pretrained(path)
+    return model.eval().to(device), processor
+
+
+@lru_cache(maxsize=4)
+def resampler(rate, device):
+    return torchaudio.transforms.Resample(16000, rate).to(device)
+
+
+def pooled(model, processor, wave, feature, device):
+    if feature in ("beats", "eat"):
+        return model(wave).mean(dim=1)
+    if feature == "ced":
+        mel = 10 * processor(wave).clamp_min(1e-10).log10()
+        mel = torch.maximum(mel, mel.amax(dim=(1, 2), keepdim=True) - 120)
+        return model(mel).logits.mean(dim=1)
+    if feature == "fisher":
+        spec = (processor(wave - wave.mean(dim=-1, keepdim=True)).transpose(1, 2) + 1e-10).log()
+        spec = (spec + 3.017344307886898) / (2 * 2.1531635155379805)
+        width = model.cfg.band_width
+        bands = max(width, spec.shape[-1] // width * width)
+        spec = F.pad(spec[..., :bands], (0, max(0, bands - spec.shape[-1])))
+        return model.extract_features(spec.unsqueeze(1))
+    if feature == "encodec":
+        return model(resampler(24000, device)(wave).unsqueeze(1)).mean(dim=-1)
+    if feature == "clap":
+        signal = resampler(48000, device)(wave).cpu().numpy()
+        inputs = processor(list(signal), sampling_rate=48000, return_tensors="pt", truncation="rand_trunc")
+        return model(**inputs.to(device)).audio_embeds
+    if feature == "panns":
+        return model(resampler(32000, device)(wave))["embedding"]
+    if feature == "openbeats":
+        lengths = torch.full((len(wave),), wave.shape[1], device=device)
+        tokens, _, _ = model(wave, lengths, waveform_input=True)
+        return tokens.mean(dim=1)
+    if feature == "muq":
+        return model(wavs=resampler(24000, device)(wave)).last_hidden_state.mean(dim=1)
+
+    inputs = processor(list(wave.cpu().numpy()), sampling_rate=16000, padding="longest",
+                       return_attention_mask=True, return_tensors="pt", device=str(device)).to(device)
+    keep = inputs.attention_mask.bool()
+    lengths = keep.sum(dim=1)
+    mel = inputs.input_features.transpose(1, 2)[keep].transpose(0, 1).to(model.dtype)
+    after_cnn, output_lengths = model._get_feat_extract_output_lengths(lengths)
+    tokens = model(mel, feature_lens=lengths, aftercnn_lens=after_cnn).last_hidden_state
+    return torch.stack([clip.float().mean(dim=0) for clip in tokens.split(output_lengths.tolist())])
+
+
+def representation(wave, feature, device):
+    model, processor = encoder(feature, device)
+    if feature in ("ced", "fisher", "clap") and wave.shape[-1] > 160000:
+        first = pooled(model, processor, wave[:, :160000], feature, device)
+        last = pooled(model, processor, wave[:, -160000:], feature, device)
+        result = (first + last) * 0.5
+    else:
+        result = pooled(model, processor, wave, feature, device)
+    return result.float().unsqueeze(1)

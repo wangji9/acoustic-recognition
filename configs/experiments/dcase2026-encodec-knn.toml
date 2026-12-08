@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "encodec-knn"
+model = "knn"
+feature = "encodec"
+channels = "near"
+feature_batch_size = 20
+note = "EnCodec 24 kHz pre-quantization latent. Frozen near-channel features and normal-only knn scoring."

@@ -11,7 +11,7 @@ import torch
 import torch.nn.functional as F
 import torchaudio
 from scipy.signal import resample_poly
-from . import acoustic_views
+from . import acoustic_views, public_encoders
 from .foundation import REPOSITORIES, representation
 
 
@@ -82,6 +82,9 @@ def extract(paths, feature, device, batch_size, progress=lambda *_: None):
                 clips_count, channels, samples = wave.shape
                 if feature in acoustic_views.FEATURES:
                     batches.append(acoustic_views.representation(wave, feature).cpu())
+                    continue
+                if feature in public_encoders.FEATURES:
+                    batches.append(public_encoders.representation(wave[:, 0], feature, device).cpu())
                     continue
                 if feature in REPOSITORIES:
                     batches.append(representation(wave[:, 0], feature, device).cpu())

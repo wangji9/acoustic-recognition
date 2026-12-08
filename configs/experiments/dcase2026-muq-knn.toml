@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "muq-knn"
+model = "knn"
+feature = "muq"
+channels = "near"
+feature_batch_size = 12
+note = "MuQ-Large MSD audio embedding. Frozen near-channel features and normal-only knn scoring."

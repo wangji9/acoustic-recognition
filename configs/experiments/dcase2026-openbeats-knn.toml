@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "openbeats-knn"
+model = "knn"
+feature = "openbeats"
+channels = "near"
+feature_batch_size = 16
+note = "OpenBEATs Base iterative release. Frozen near-channel features and normal-only knn scoring."

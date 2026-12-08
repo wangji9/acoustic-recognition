@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "ced-prototype"
+model = "prototype"
+feature = "ced"
+channels = "near"
+feature_batch_size = 32
+note = "CED Base, encoder before AudioSet classification. Frozen near-channel features and normal-only prototype scoring."

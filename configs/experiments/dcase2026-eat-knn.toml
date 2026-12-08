@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "eat-knn"
+model = "knn"
+feature = "eat"
+channels = "near"
+feature_batch_size = 24
+note = "EAT-base epoch 30. Frozen near-channel features and normal-only knn scoring."

@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "panns-knn"
+model = "knn"
+feature = "panns"
+channels = "near"
+feature_batch_size = 20
+note = "PANNs CNN14 clip embedding. Frozen near-channel features and normal-only knn scoring."

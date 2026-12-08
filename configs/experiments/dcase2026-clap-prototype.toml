@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "clap-prototype"
+model = "prototype"
+feature = "clap"
+channels = "near"
+feature_batch_size = 20
+note = "LAION-CLAP HTSAT unfused audio embedding. Frozen near-channel features and normal-only prototype scoring."

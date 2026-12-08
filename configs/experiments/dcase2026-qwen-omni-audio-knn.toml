@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "qwen-omni-audio-knn"
+model = "knn"
+feature = "qwen-omni-audio"
+channels = "near"
+feature_batch_size = 6
+note = "Qwen2.5-Omni-3B frozen audio tower. Frozen near-channel features and normal-only knn scoring."

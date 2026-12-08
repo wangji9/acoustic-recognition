@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "beats-knn"
+model = "knn"
+feature = "beats"
+channels = "near"
+feature_batch_size = 16
+note = "Microsoft BEATs iter3. Frozen near-channel features and normal-only knn scoring."

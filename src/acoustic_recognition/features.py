@@ -140,19 +140,19 @@ def select_channels(features, channels):
     if channels == "segments":
         return near.reshape(len(near), 6, 4, near.shape[-1]).mean(axis=2)
     if channels == "beats_mid":
-        return near[:, 2:3]
+        return near[:, 2]
     if channels == "beats_stats":
-        return near[:, :2].reshape(len(near), 1, -1)
+        return near[:, :2].reshape(len(near), -1)
     if channels == "beats_multilayer":
-        return np.concatenate((near[:, :1], near[:, 2:3]), axis=-1)
+        return np.concatenate((near[:, 0], near[:, 2]), axis=-1)
     if channels in ("spectral_subtraction", "wiener", "beamforming"):
         index = ("spectral_subtraction", "wiener", "beamforming").index(channels)
-        return near[:, index:index + 1]
+        return near[:, index]
     far = features[:, 1]
     if channels == "beats_concat":
-        return np.concatenate((near[:, :1], far[:, :1]), axis=-1)
+        return np.concatenate((near[:, 0], far[:, 0]), axis=-1)
     if channels == "beats_add":
-        return (near[:, :1] + far[:, :1]) * 0.5
+        return (near[:, 0] + far[:, 0]) * 0.5
     if channels == "beats_pair":
         return features[:, :, 0]
     if channels == "stereo_tokens":

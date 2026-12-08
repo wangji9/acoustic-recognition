@@ -27,6 +27,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 import visualize_dcase_training as vdt  # noqa: E402
 from experiment_registry import load_registry, save_registry  # noqa: E402
 import lab_data
+import lab_iterations
 
 PROJECT = SCRIPTS_DIR.parent
 WORK = vdt.WORK
@@ -43,6 +44,7 @@ TEMPORAL_REPORT = RESEARCH_RUNS.parent / "reports/aaai-temporal-paradigms"
 FREQUENCY_REPORT = RESEARCH_RUNS.parent / "reports/aaai-frequency-refinement"
 FIVE_REPORT = RESEARCH_RUNS.parent / "reports/aaai-five-paradigms"
 DENSITY_REPORT = RESEARCH_RUNS.parent / "reports/aaai-recording-density"
+DEV_PARADIGMS = RESEARCH_RUNS.parent / "reports/aaai-dev-paradigms"
 
 for d in (WORK, DATASETS_ART, EXP_ART, SOTA_ART, LOGS_DIR):
     d.mkdir(parents=True, exist_ok=True)
@@ -138,6 +140,11 @@ def lab_items():
 @app.get("/api/lab/overview")
 def lab_overview():
     return {"runs": [meta for meta, _ in lab_items()], "gpu": lab_data.gpu_history(GPU_HISTORY)}
+
+
+@app.get("/api/lab/dev-iterations")
+def dev_iterations():
+    return lab_iterations.snapshot(RESEARCH_RUNS / "dcase2026/dev", DEV_PARADIGMS)
 
 
 @app.get("/api/lab/run")

@@ -1,0 +1,12 @@
+#iterations{scroll-margin-top:1rem}
+.iter-layout{display:grid;grid-template-columns:minmax(0,3fr) minmax(230px,1fr);gap:1rem}
+.iter-layout aside{border-left:1px solid #d8e1e7;padding-left:1rem}
+.iter-layout table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+.iter-layout th,.iter-layout td{padding:.22rem .35rem;border-bottom:1px solid #dde5e9}
+.iter-layout th{text-align:left}
+.iter-layout td button{width:100%;border:0;color:#17343c;font:inherit;padding:.22rem .4rem;cursor:pointer}
+.iter-layout td button[aria-pressed=true]{outline:2px solid #006d65;outline-offset:-2px}
+.iter-layout aside p{margin:.5rem 0 1rem;overflow-wrap:anywhere}
+#iterGrid{max-height:32rem;margin-top:.65rem}
+#iterNotes{max-height:15rem;overflow:auto}
+@media(max-width:850px){.iter-layout{grid-template-columns:minmax(0,1fr)}.iter-layout aside{border:0;padding:0}}

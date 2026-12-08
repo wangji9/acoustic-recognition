@@ -7,12 +7,15 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/lab-ui/lab.css?v=7">
   <script src="/lab-ui/lab.js?v=18" defer></script>
+  <script src="/lab-ui/dev-iterations.js" defer></script>
+  <link rel="stylesheet" href="/lab-ui/dev-iterations.css">
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="/">DCASE <span>实验台</span></a>
     <nav aria-label="仪表盘导航">
       <a href="#live">实时实验</a>
+      <a href="#iterations">Dev 迭代</a>
       <a href="#paper">论文结果</a>
       <a href="/legacy">原监控</a>
     </nav>
@@ -70,6 +73,14 @@
         </section>
       </aside>
     </div>
+    <section id="iterations" class="panel paper">
+      <div class="panel-head"><h2>Dev 迭代与误报分析</h2><strong id="iterationBest"></strong></div>
+      <div class="iter-layout">
+        <div><label>指标 <select id="iterMetric"><option value="omega">Ω</option><option value="pauc">pAUC @ 0.1</option><option value="auc_source">源域 AUC</option><option value="auc_target">目标域 AUC</option></select></label>
+          <div class="scroll" id="iterGrid"></div></div>
+        <aside><h3>所选机型</h3><div id="iterDetail" aria-live="polite"></div><h3>迭代记录</h3><div id="iterNotes"></div></aside>
+      </div>
+    </section>
     <section id="paper" class="panel paper">
       <div class="panel-head"><div><h2>论文对比表</h2><p class="muted">跨种子均值 ± 样本标准差，单位为 %</p></div>
         <div class="actions"><a id="csvExport" class="button" href="#">CSV</a><a id="texExport" class="button primary" href="#">LaTeX</a></div>

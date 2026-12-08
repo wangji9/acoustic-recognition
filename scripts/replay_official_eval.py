@@ -3,6 +3,7 @@
 import argparse
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+import fcntl
 from functools import lru_cache
 import json
 import os
@@ -106,11 +107,17 @@ def fit_one(dev,key,output,device):
     logdir=output/"jobs"
     logdir.mkdir(exist_ok=True)
     config=logdir/f"{name}_s{seed}.json"
-    config.write_text(json.dumps(cfg),encoding="utf-8")
-    command=[sys.executable,"-u","-m","acoustic_recognition.experiment","run",str(config),
-             "--split","eval","--seed",str(seed),"--device",device]
-    with config.with_suffix(".log").open("a",encoding="utf-8") as log:
-        result=subprocess.run(command,stdout=log,stderr=subprocess.STDOUT)
+    with config.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        eval_root=path.parent.parent/"eval"
+        for existing in eval_root.glob(f"*_{name}_s{seed}"):
+            if read_json(existing/"run.json",{}).get("status")=="complete" and training_config(existing)==training_config(path):
+                return
+        config.write_text(json.dumps(cfg),encoding="utf-8")
+        command=[sys.executable,"-u","-m","acoustic_recognition.experiment","run",str(config),
+                 "--split","eval","--seed",str(seed),"--device",device]
+        with config.with_suffix(".log").open("a",encoding="utf-8") as log:
+            result=subprocess.run(command,stdout=log,stderr=subprocess.STDOUT)
     print(f"{name} seed {seed}: {'complete' if result.returncode==0 else 'failed'}",flush=True)
 
 
@@ -253,7 +260,6 @@ def latex_leaderboard(output,rows,view,fields):
 
 
 def publish(root,output):
-    import fcntl
     with (output/".publish.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
         export(root,output)

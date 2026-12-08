@@ -63,10 +63,10 @@
     if (!replay) return;
     const view=get("replayView").value,query=get("replaySearch").value.toLowerCase();
     const coverage=new Map(replay.coverage.map(r=>[r.method,r]));
-    const done=replay.coverage.filter(r=>r.complete===r.expected).length;
-    const seeds=replay.coverage.reduce((a,r)=>a+r.complete,0);
-    const total=replay.coverage.reduce((a,r)=>a+r.expected,0);
-    get("replayCoverage").textContent=done+"/"+replay.coverage.length+" 个模型完整 · "+seeds+"/"+total+" 个种子";
+    const done=replay.leaderboard.filter(r=>r.Eval?.seeds===r.expected).length;
+    const seeds=replay.leaderboard.reduce((a,r)=>a+(r.Eval?.seeds||0),0);
+    const total=replay.leaderboard.reduce((a,r)=>a+r.expected,0);
+    get("replayCoverage").textContent=done+"/"+replay.leaderboard.length+" 个模型完整 · "+seeds+"/"+total+" 个种子";
     get("replayDownload").href="/api/lab/official-replay/leaderboard-"+view+".csv";
     get("replayTex").href="/api/lab/official-replay/leaderboard-"+view+".tex";
     const fields={

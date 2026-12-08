@@ -1,5 +1,6 @@
 """Noise-conditioned gating and contrastive adaptation using only normal clips."""
 
+import numpy as np
 import torch
 from torch import nn
 from torch.nn import functional as F
@@ -55,12 +56,27 @@ def objective(model, clips, target, config, generator):
     return contrastive + 0.5 * anchor + config["domain_weight"] * aligned
 
 
-def fit(features, train, validation, domains, config, device, on_epoch, on_validate, on_train):
+def fit(features, train, validation, domains, config, device, on_epoch, on_validate, on_train, conditions=None):
     torch.manual_seed(config["seed"])
     data = F.normalize(torch.as_tensor(features, device=device), dim=-1)
     target = torch.as_tensor(domains == "target", device=device)
     model = NormalAdapter(data.shape[-1], config).to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=config["learning_rate"])
+    parameters = list(model.parameters())
+    head = None
+    if conditions is not None:
+        labels = np.asarray(conditions)
+        classes, indices = np.unique(labels[train], return_inverse=True)
+        mapping = {name: i for i, name in enumerate(classes)}
+        held = np.array([mapping.get(v, -1) for v in labels[validation]])
+        if config["condition_labels"] == "shuffled":
+            rng = np.random.default_rng(config["seed"])
+            indices, held = rng.permutation(indices), rng.permutation(held)
+        if len(classes) > 1:
+            train_labels = torch.as_tensor(indices, device=device)
+            val_labels = torch.as_tensor(held, device=device)
+            head = nn.Linear(data.shape[-1], len(classes)).to(device)
+            parameters.extend(head.parameters())
+    optimizer = torch.optim.AdamW(parameters, lr=config["learning_rate"])
     scheduler = (torch.optim.lr_scheduler.CosineAnnealingLR(
         optimizer, T_max=config["epochs"], eta_min=config["learning_rate"] * 0.02)
         if config.get("cosine_schedule") else None)
@@ -77,6 +93,9 @@ def fit(features, train, validation, domains, config, device, on_epoch, on_valid
         for indices in torch.randperm(len(train), device=device).split(config["batch_size"]):
             optimizer.zero_grad(set_to_none=True)
             loss = objective(model, train_data[indices], train_target[indices], config, None)
+            if head is not None:
+                logits = head(model(train_data[indices]).mean(1)) * 12
+                loss = loss + config["attribute_weight"] * F.cross_entropy(logits, train_labels[indices])
             loss.backward()
             optimizer.step()
             total += loss.detach() * len(indices)
@@ -85,6 +104,10 @@ def fit(features, train, validation, domains, config, device, on_epoch, on_valid
         with torch.no_grad():
             generator.manual_seed(config["seed"])
             value = objective(model, heldout, val_target, config, generator).item()
+            if head is not None:
+                logits = head(model(heldout).mean(1)) * 12
+                loss_sum = F.cross_entropy(logits, val_labels, ignore_index=-1, reduction="sum")
+                value += config["attribute_weight"] * (loss_sum / (val_labels >= 0).sum().clamp_min(1)).item()
         row = {"epoch": epoch, "train_loss": total.item() / len(train), "validation_loss": value,
                "learning_rate": optimizer.param_groups[0]["lr"]}
         history.append(row)

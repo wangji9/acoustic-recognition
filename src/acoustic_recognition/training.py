@@ -46,7 +46,7 @@ def fit_model(features, train, validation, config, device, on_epoch=lambda *_: N
                                      on_epoch, on_validate, on_train)
     if config["model"] == "normal_adapter":
         return normal_adapter.fit(features, train, validation, domains, config, device,
-                                  on_epoch, on_validate, on_train)
+                                  on_epoch, on_validate, on_train, conditions=conditions)
     is_temporal = config["model"] == "temporal_ae"
     stats_axes = (0, 2) if is_temporal else 0
     normal = features[train]

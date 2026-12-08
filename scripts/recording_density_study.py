@@ -4,12 +4,13 @@ import argparse
 import json
 import os
 from pathlib import Path
+import tomllib
 
-from five_paradigm_study import fits
+from five_paradigm_study import fits, fusions
 from six_direction_study import completed, select
 
 
-def configurations(report, refinement, conditions=False):
+def configurations(report, refinement, conditions=False, transfer=False):
     shared = dict(dataset="dcase2026", model="recording_density", channels="near", components=16,
                   epochs=240, learning_rate=0.04, early_stop_min_epochs=40,
                   early_stop_patience=25, early_stop_relative_delta=0.0001, joint=True)
@@ -30,6 +31,11 @@ def configurations(report, refinement, conditions=False):
         trials = {f"NA-BEATs-StateGaussian-{mode}": dict(model="operating_state", condition_labels=mode,
                   epochs=0, feature="dcase2026_nabeats_seed0_grid", channels="bands_rdp4", components=64)
                   for mode in ("hidden", "shuffled", "observed")}
+    if transfer:
+        shared = tomllib.loads(Path("configs/experiments/dcase2026-D5-final-cosine-15.toml").read_text())
+        trials = {f"NA-BEATs-DomainContrastive-Attributes-{mode}": dict(condition_labels=mode, attribute_weight=0.2,
+                  note="Train-only operating-condition auxiliary head on the D5 adapter.")
+                  for mode in ("observed", "shuffled")}
     directory = report / "configs"
     directory.mkdir(parents=True, exist_ok=True)
     paths = {}
@@ -47,12 +53,21 @@ if __name__ == "__main__":
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument("--refine", action="store_true")
     parser.add_argument("--conditions", action="store_true")
+    parser.add_argument("--transfer", action="store_true")
     args = parser.parse_args()
     root = Path(os.environ["ACOUSTIC_RUN_ROOT"]) / "dcase2026"
-    paths = configurations(args.report, args.refine, args.conditions)
+    paths = configurations(args.report, args.refine, args.conditions, args.transfer)
     fits(root / "dev", paths, args.workers)
-    if args.refine or args.conditions:
+    if args.refine or args.conditions or args.transfer:
         selected = select(completed(root / "dev"), tuple(paths))
         filename = "conditions-frozen-eval.json" if args.conditions else "frozen-eval.json"
-        (args.report / filename).write_text(json.dumps(dict(selected=selected, methods=list(paths)), indent=2))
+        paired = []
+        if args.transfer:
+            filename = "transfer-frozen-eval.json"
+            paired = [dict(name=name + "-FrequencyKNN", members=[name, "E6-rdp4-k3-s75"], weights=[2, 1],
+                           normalization="iqr") for name in paths]
+            fusions(root / "dev", paired)
+        methods = [*paths, *(p["name"] for p in paired)]
+        (args.report / filename).write_text(json.dumps(dict(selected=selected, methods=methods), indent=2))
         fits(root / "eval", paths, args.workers)
+        fusions(root / "eval", paired)

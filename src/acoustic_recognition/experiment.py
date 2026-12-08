@@ -91,7 +91,7 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
                 lambda epoch: progress.emit("train", **scope, current=epoch - 1,
                                             total=config["epochs"], unit="epoch"),
                 domains=domains, conditions=[wav.stem.split("_", 6)[-1] for wav in section.train]
-                if config["model"] == "operating_state" else None,
+                if "condition_labels" in config else None,
             )
             if losses:
                 state["trained_epochs"] = len(losses)

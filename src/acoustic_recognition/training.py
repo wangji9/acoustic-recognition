@@ -9,11 +9,14 @@ from .models.noise_reference import NoiseReferenceAE
 from .models import (condition_adapter, masked_band, normal_adapter, reference_bank, switching_tokens,
                      temporal_bank, temporal_corruption, temporal_paradigms, temporal_tokens)
 from .models import active_acoustic, operating_state, recording_density, semantic_state, state_paradigms
-from .models import intervention_metric, normal_transport, semantic_experts, sequential_bands, transition_density
+from .models import intervention_metric, normal_transport, patch_learning, semantic_experts, sequential_bands, transition_density
 
 
 def fit_model(features, train, validation, config, device, on_epoch=lambda *_: None,
-              on_validate=lambda *_: None, on_train=lambda *_: None, domains=None, conditions=None):
+              on_validate=lambda *_: None, on_train=lambda *_: None, domains=None, conditions=None, teacher=None):
+    if config["model"] in patch_learning.MODELS:
+        return patch_learning.fit(features, train, validation, domains, config, device, on_epoch, on_validate,
+                                  on_train, teacher)
     if config.get("latent_transport"):
         data, transport = normal_transport.fit(features, train, domains, config["seed"], device)
         state, history = fit_model(data, train, validation, {**config, "latent_transport": False}, device,

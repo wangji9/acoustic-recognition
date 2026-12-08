@@ -58,19 +58,36 @@ def configs(report, candidates):
     directory.mkdir(parents=True, exist_ok=True)
     paths = {}
     for name, model in candidates:
-        cfg = dict(dataset="dcase2026", epochs=0, feature_batch_size=16, experiment=name, **model)
+        cfg = {"dataset": "dcase2026", "epochs": 0, "feature_batch_size": 16, "experiment": name, **model}
         paths[name] = directory / (name + ".toml")
         paths[name].write_text("".join(f"{k} = {json.dumps(v)}\n" for k, v in cfg.items()))
     return paths
+
+
+def patch_models():
+    shared = dict(feature="dcase2026_nabeats_seed0_segmentbands", channels="paired", feature_batch_size=8,
+                  epochs=160, early_stop_patience=20, early_stop_min_epochs=40, early_stop_relative_delta=0.002,
+                  batch_size=96, adapter_width=48, learning_rate=0.0005, aux_weight=1.)
+    for family, kind in (("Control", "reference"), ("P1", "future"), ("P2", "diffusion"), ("P3", "language"),
+                         ("P4", "acquisition"), ("P5", "intervention")):
+        cfg = dict(shared, model="patch_" + kind)
+        if kind == "language":
+            cfg["teacher_feature"] = "clap"
+        if kind == "acquisition":
+            cfg["query_budget"] = 4
+        yield f"{family}-NA-BEATs-PatchMetric-{kind}", cfg
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
     parser.add_argument("--workers", type=int, default=4)
-    parser.add_argument("--transport", action="store_true")
+    stages = parser.add_mutually_exclusive_group()
+    stages.add_argument("--transport", action="store_true")
+    stages.add_argument("--patch", action="store_true")
     args = parser.parse_args()
     root = Path(os.environ["ACOUSTIC_RUN_ROOT"]) / "dcase2026/dev"
-    paths = configs(args.report, transported() if args.transport else variants())
+    candidates = patch_models() if args.patch else transported() if args.transport else variants()
+    paths = configs(args.report, candidates)
     fits(root, paths, args.workers)
     save(args.report / "comparison.csv", report_rows(root, sorted(f.stem for f in (args.report / "configs").glob("*.toml"))))

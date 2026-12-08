@@ -79,6 +79,12 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
             features = section_features(section.train, config, device,
                                         cache / f"{section.key}-train.npy" if cache else None,
                                         progress, "train_features", scope)
+            teacher = None
+            if config.get("teacher_feature"):
+                name = config["teacher_feature"]
+                teacher = section_features(section.train, {**config, "feature": name, "channels": "near"}, device,
+                                           cache.parent / name / f"{section.key}-train.npy" if cache else None,
+                                           progress, "train_features", scope)
             progress.emit("train", **scope, current=0, total=config["epochs"] or len(train),
                           unit="epoch" if config["epochs"] else "clip", train_clips=len(train),
                           validation_clips=len(val))
@@ -90,7 +96,7 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
                                             total=config["epochs"], unit="epoch"),
                 lambda epoch: progress.emit("train", **scope, current=epoch - 1,
                                             total=config["epochs"], unit="epoch"),
-                domains=domains, conditions=[wav.stem.split("_", 6)[-1] for wav in section.train]
+                domains=domains, teacher=teacher, conditions=[wav.stem.split("_", 6)[-1] for wav in section.train]
                 if "condition_labels" in config else None,
             )
             if losses:

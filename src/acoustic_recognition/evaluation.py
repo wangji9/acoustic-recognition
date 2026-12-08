@@ -11,10 +11,12 @@ from .models.noise_reference import NoiseReferenceAE
 from .models import active_acoustic, operating_state, recording_density, semantic_state, state_paradigms
 
 
-from .models import intervention_metric, normal_transport, semantic_experts, sequential_bands, transition_density
+from .models import intervention_metric, normal_transport, patch_learning, semantic_experts, sequential_bands, transition_density
 
 
 def score_clips(features, state, config, device):
+    if config["model"] in patch_learning.MODELS:
+        return patch_learning.predict(features, state, config, device)
     if config.get("latent_transport"):
         transport = state["transport"]
         weight = normal_transport.posterior(features, transport)

@@ -20,7 +20,9 @@ from lab_data import normal_reference_scores, read_csv, read_json
 from report_six_directions import save
 
 
-CLASSICAL={"knn","prototype","local_knn","domain_knn","gaussian","gmm","subspace","operating_state"}
+CLASSICAL={"knn","prototype","local_knn","domain_knn","gaussian","gmm","subspace","operating_state",
+           "transition_ar","transition_diffusion","sequential_bands","intervention_metric","paired_canonical",
+           "semantic_experts","conditional_tube","normality_geometry"}
 PROVENANCE={"split","pid","id","stage","status","note","keep_checkpoints","device","torch","data_root",
             "error","epochs"}
 EVAL_MACHINES=("ToyDrone","ToothBrush","SewingMachine","Sander","BlowerDustCollector")
@@ -71,7 +73,7 @@ def missing_features(config,cache):
     return [name for name in dependencies if len(list((cache/name).glob("*.npy")))<10]
 
 
-def prime(feature,config,output):
+def prime(feature,config,device):
     root=Path(os.environ["ACOUSTIC_DATA_ROOT"])
     cache=Path(os.environ["ACOUSTIC_FEATURE_CACHE"])/"dcase2026/eval"/feature
     import numpy as np
@@ -85,9 +87,9 @@ def prime(feature,config,output):
             if dest.is_file():
                 continue
             print(f"{feature} | {section.key} | {part}",flush=True)
-            tensor=extract(getattr(section,part),feature,torch.device("cuda"),
+            tensor=extract(getattr(section,part),feature,torch.device(device),
                            min(16,config.get("feature_batch_size",16)))
-            pending=dest.with_suffix(".replay.npy")
+            pending=dest.with_suffix(f".replay-{os.getpid()}.npy")
             np.save(pending,tensor)
             pending.replace(dest)
 
@@ -330,6 +332,8 @@ if __name__=="__main__":
     p.add_argument("output",type=Path)
     p.add_argument("--phase",choices=("report","cache","cpu","gpu","fusion"),required=True)
     p.add_argument("--workers",type=int,default=4)
+    p.add_argument("--feature",nargs="+")
+    p.add_argument("--cache-device",default="cuda")
     args=p.parse_args()
     args.output.mkdir(parents=True,exist_ok=True)
     root=Path(os.environ["ACOUSTIC_RUN_ROOT"])/"dcase2026"
@@ -338,9 +342,11 @@ if __name__=="__main__":
     pending={key:read_json(path/"config.json") for key,path in dev.items() if not available(dev,ev,key)}
     if args.phase=="cache":
         needed={f:c for c in pending.values() for f in missing_features(c,cache)}
+        if args.feature:
+            needed={k:c for k,c in needed.items() if k in args.feature}
         for feature,config in needed.items():
             try:
-                prime(feature,config,args.output)
+                prime(feature,config,args.cache_device)
             except Exception as exc:
                 print(f"Feature {feature}: {type(exc).__name__} {exc}",flush=True)
     elif args.phase=="fusion":
@@ -348,7 +354,7 @@ if __name__=="__main__":
     elif args.phase in ("cpu","gpu"):
         is_cpu=args.phase=="cpu"
         keys=[k for k,c in pending.items() if c["model"]!="fusion" and (c["model"] in CLASSICAL)==is_cpu
-              and not missing_features(c,cache)]
+              and not missing_features(c,cache) and (not args.feature or c.get("feature") in args.feature)]
         print(f"Queued {len(keys)} {args.phase} seed runs",flush=True)
         with ThreadPoolExecutor(args.workers) as pool:
             for i,_ in enumerate(pool.map(lambda key:fit_one(dev,key,args.output,"cpu" if is_cpu else "cuda"),keys),1):

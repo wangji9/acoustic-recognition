@@ -185,7 +185,7 @@ def dev_diagnostic_plot(run: str, machine: Literal["ToyCar","ToyCarEmu","bearing
     path=RESEARCH_RUNS/"dcase2026/dev"/run
     if not (path/"predictions.csv").is_file():
         raise HTTPException(404)
-    folder=DEV_PARADIGMS/"diagnostics"/run
+    folder=DEV_PARADIGMS/"diagnostics"/"with-validation"/run
     folder.mkdir(parents=True,exist_ok=True)
     plot=folder/(machine+".png")
     with (folder/(machine+".lock")).open("a") as lock:
@@ -246,7 +246,7 @@ def lab_domain_export(key: str):
 @app.get("/api/lab/table")
 def lab_table(dataset: Literal["dcase2026", "dcase2025", "mimii_due"] = "dcase2026",
               split: Literal["dev", "eval"] = "dev", metric: str = "omega", format: str = "json",
-              study: Literal["all", "numbered", "temporal", "frequency", "five", "density", "dev_iterations"] = "all"):
+              study: Literal["all", "numbered", "temporal", "frequency", "five", "density", "dev_iterations","crisp"] = "all"):
     if metric not in lab_data.METRICS:
         raise HTTPException(status_code=422, detail="Unknown metric")
     table = lab_data.paper_rows(lab_items(), dataset, split, metric)
@@ -268,8 +268,15 @@ def lab_table(dataset: Literal["dcase2026", "dcase2025", "mimii_due"] = "dcase20
         methods = {row["method"] for row in lab_data.read_csv(manifest) if row["split"] == split}
         table["rows"] = [row for row in table["rows"] if row["method"] in methods]
         table["report_ready"] = manifest.is_file()
-    if study == "dev_iterations":
+    if study in ("dev_iterations","crisp"):
         methods = set(lab_iterations.PREVIOUS) | {f.stem for f in (DEV_PARADIGMS / "configs").glob("*.toml")}
+        if study=="crisp":
+            prefixes=("R0-","R1-","R1f-","R1tf-","R2-","R2f-","R3-","R3a-","R4-","R4a-","R5-","R6-",
+                      "U1-","U2-","U3-","U4-","U5-","U5d-","U6-","P2-NA-BEATs-ConditionalFlowDiff",
+                      "P3-CRISP-","P4-CRISP-","P5-NA-BEATs-ConditionalBandManifold",
+                      "P5-NA-BEATs-DomainStabilityWeightedBands")
+            methods={name for name in methods if name.startswith(prefixes)}|{
+                "NA-BEATs-DomainContrastive-FrequencyKNN","Fusion-NA-BEATs-CyclicStereo-Density"}
         table["rows"] = [row for row in table["rows"] if row["method"] in methods and split == "dev" and dataset == "dcase2026"]
     if format in ("csv", "tex"):
         body = lab_data.table_csv(table) if format == "csv" else lab_data.table_latex(table)

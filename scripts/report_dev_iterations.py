@@ -7,7 +7,7 @@ import os
 import numpy as np
 from sklearn.metrics import roc_auc_score
 
-from lab_data import read_csv, read_json
+from lab_data import normal_reference_scores, read_csv, read_json
 from lab_iterations import PREVIOUS, SEEDS
 from report_six_directions import save
 
@@ -30,7 +30,7 @@ def report(root, directory):
             refs=defaultdict(list)
             for row in read_csv(path/"predictions.csv"):
                 predicted[row["machine"]].append(row)
-            for row in read_csv(path/"validation_scores.csv"):
+            for row in normal_reference_scores(path):
                 refs[row["machine"]].append(float(row["score"]))
             for row in read_csv(path/"metrics.csv"):
                 fields=("machine","section","clips","auc_source","auc_target","pauc","selected_epoch","trained_epochs","stop_reason","refined_fraction")

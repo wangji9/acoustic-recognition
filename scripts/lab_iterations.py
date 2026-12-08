@@ -6,7 +6,7 @@ from statistics import harmonic_mean, mean
 
 import numpy as np
 
-from lab_data import read_csv, read_json
+from lab_data import normal_reference_scores, read_csv, read_json
 
 
 PREVIOUS = ["P1-BEATs-DualFuture-Base", "P2-BEATs-HistoryDiffusion-DDIM8", "P3-CLAP-TextNormal-Calibrated",
@@ -31,7 +31,7 @@ def results(path):
 @lru_cache(maxsize=512)
 def failures(path):
     validation, examples, groups = defaultdict(list), defaultdict(list), defaultdict(lambda: defaultdict(list))
-    for row in read_csv(path / "validation_scores.csv"):
+    for row in normal_reference_scores(path):
         validation[row["machine"]].append(float(row["score"]))
     thresholds = {m: float(np.quantile(x, .95)) for m, x in validation.items()}
     for row in read_csv(path / "predictions.csv"):

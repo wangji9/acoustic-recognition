@@ -47,6 +47,36 @@ def read_csv(path):
             yield from csv.DictReader(stream)
 
 
+def normal_reference_scores(path):
+    archive=path/"validation_scores.csv"
+    if archive.is_file():
+        return list(read_csv(archive))
+    config=read_json(path/"config.json",{})
+    if config.get("model")!="fusion" or config.get("method") not in ("equal","relative_spread"):
+        return []
+    if config.get("normalization") not in ("p95","iqr","zscore"):
+        return []
+    grouped=defaultdict(list)
+    members={}
+    for branch in read_csv(path/"calibration.csv"):
+        member=branch["member"]
+        if member not in members:
+            rows=read_csv(path.parent/member/"validation_scores.csv")
+            pool=defaultdict(dict)
+            for row in rows:
+                pool[row["machine"],row["section"]][row["file"]]=float(row["score"])
+            members[member]=pool
+        section=branch["machine"],branch["section"]
+        weight,center,scale=(float(branch[k]) for k in ("weight","center","scale"))
+        grouped[section].append({key:weight*(value-center)/scale for key,value in members[member][section].items()})
+    scores=[]
+    for (machine,section),branches in grouped.items():
+        if all(b.keys()==branches[0].keys() for b in branches[1:]):
+            scores.extend(dict(machine=machine,section=section,file=name,domain=name.split("_")[2],
+                               score=sum(b[name] for b in branches)) for name in branches[0])
+    return scores
+
+
 def jsonl(path, tail=None):
     if not path.is_file():
         return []

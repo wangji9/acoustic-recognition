@@ -9,12 +9,14 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.patches import Patch
 import numpy as np
 from sklearn.metrics import roc_auc_score, roc_curve
 
 from acoustic_recognition.benchmark_data import sections
 from acoustic_recognition.features import select_channels
 from acoustic_recognition.models import reference_bank
+from lab_data import normal_reference_scores
 
 
 def read(path,machine=None):
@@ -79,7 +81,7 @@ def chart(run,machine,frequency,out):
     axis.plot([0,1],[0,1],"--",color="#8796a2",linewidth=.8)
     axis.legend(loc="upper left")
     axis.set(title="Official domain ROC",xlabel="False positive rate",ylabel="True positive rate")
-    inset.set(xlim=(0,.1),ylim=(0,.55),title="FPR ≤ .10")
+    inset.set(xlim=(0,.1),ylim=(0,1),title="FPR ≤ .10")
     bins=np.histogram_bin_edges(scores[selected],bins=24)
     for label,color in enumerate(("#0072b2","#d55e00")):
         for d,style in (("source","-"),("target","--")):
@@ -89,15 +91,19 @@ def chart(run,machine,frequency,out):
     axes[0,1].set(title="Recording score distributions",xlabel="Archived anomaly score",ylabel="Density")
     axes[0,1].legend(fontsize=8)
     ax=axes[1,0]
+    validation=normal_reference_scores(run)
     for i,m in enumerate(machines):
         take=machine_array==m
         ref=scores[take & (truth==0)]
         a,b=np.quantile(ref,[.25,.75])
         scaled=(scores-np.median(ref))/max(b-a,1e-8)
-        box=ax.boxplot([scaled[take & (truth==j)] for j in (0,1)],positions=[i-.18,i+.18],widths=.28,
+        val=[(float(r["score"])-np.median(ref))/max(b-a,1e-8) for r in validation if r["machine"]==m]
+        box=ax.boxplot([val,scaled[take & (truth==0)],scaled[take & (truth==1)]],positions=[i-.23,i,i+.23],widths=.20,
                        patch_artist=True,showfliers=False,manage_ticks=False,medianprops={"color":"#1b2832"})
-        for p,c in zip(box["boxes"],("#7fc0e3","#f5b88e"),strict=True):
+        for p,c in zip(box["boxes"],("#a4d1aa","#7fc0e3","#f5b88e"),strict=True):
             p.set_facecolor(c)
+    ax.legend(handles=[Patch(color=c,label=t) for c,t in zip(("#a4d1aa","#7fc0e3","#f5b88e"),
+              ("Normal validation","Test normal","Test anomaly"),strict=True)],loc="upper left",fontsize=8,ncol=3)
     ax.axhline(0,color="#8a97a1",ls="--",linewidth=.9)
     ax.set_xticks(range(len(machines)),machines,rotation=25)
     ax.set(title="Test score overlap by machine",ylabel="Score / test normal IQR, centered")
@@ -115,7 +121,7 @@ def chart(run,machine,frequency,out):
         ax.legend()
     ax.axhline(0,color="#8998a4",ls="--",linewidth=.8)
     ax.set(title="E6 frequency branch separation",xlabel="NA-BEATs band (low → high)",
-           ylabel="Anomaly median − normal median / validation IQR")
+           ylabel="(Anomaly median − normal median) / validation IQR")
     fig.suptitle(machine+" | "+run.name.split("_",1)[1],fontsize=13,weight="bold")
     fig.savefig(out,dpi=112)
     plt.close(fig)

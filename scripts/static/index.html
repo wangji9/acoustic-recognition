@@ -138,7 +138,7 @@
   <header>
     <div>
       <h1>DCASE 2026 Task 2 声学异常检测 · AAAI 实验与训练监控平台 <span id="statusBadge" class="badge badge-idle">加载中</span></h1>
-      <div class="subtitle">端口 13003 · 多数据集统计 · MATLAB 300-DPI 论文图表 · Baseline vs SOTA 迭代历史</div>
+      <div class="subtitle"><a href="/research">查看论文实验与逐次指标 →</a></div>
     </div>
     <div class="controls">
       <label class="inline">查看轮次:
@@ -160,7 +160,7 @@
     <button class="nav-tab active" onclick="switchTab('tabMonitor', this)">1. 实时训练监控</button>
     <button class="nav-tab" onclick="switchTab('tabDatasets', this)">2. 数据集统计与声学分析 (MATLAB)</button>
     <button class="nav-tab" onclick="switchTab('tabFigures', this)">3. 训练过程与结果图表 (MATLAB)</button>
-    <button class="nav-tab" onclick="switchTab('tabExperiments', this)">4. AAAI 实验历史与 SOTA 对比</button>
+    <button class="nav-tab" onclick="switchTab('tabExperiments', this)">4. 历史实验</button>
   </div>
 
   <!-- TAB 1: MONITOR -->
@@ -296,16 +296,8 @@
   <div id="tabExperiments" class="tab-pane">
     <div class="card" style="margin-bottom:16px">
       <div class="section-title">
-        <span>AAAI 实验迭代历史与同数据集 Baseline / SOTA 对比 (DCASE2026-Task2)</span>
-        <div class="controls">
-          <select id="sotaModelSelect">
-            <option value="all">全部 SOTA (ConvAE-SE + ResNet-SC-AdaCos)</option>
-            <option value="convae_se">ConvAE-SE</option>
-            <option value="resnet_sc_adacos">ResNet-SC-AdaCos (SOTA)</option>
-          </select>
-          <input id="sotaEpochs" type="number" min="1" max="200" value="15" style="width:68px" />
-          <button class="btn-primary" onclick="runSota()">运行 SOTA 对比实验</button>
-        </div>
+        <span>历史项目记录 · ResNet 原运行合并了开发和评估机型</span>
+        <a href="/research">查看按数据划分的实验</a>
       </div>
       <div style="overflow-x:auto">
         <table>

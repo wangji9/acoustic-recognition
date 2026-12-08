@@ -31,6 +31,7 @@ WORK = vdt.WORK
 DATASETS_ART = PROJECT / "artifacts/datasets"
 EXP_ART = PROJECT / "artifacts/experiments"
 SOTA_ART = PROJECT / "artifacts/sota-benchmarks"
+RESEARCH_RUNS = Path(os.getenv("ACOUSTIC_RUN_ROOT", PROJECT / "artifacts/research/runs"))
 LOGS_DIR = PROJECT / "logs"
 RUNNER_LOG = LOGS_DIR / "train-runner.log"
 STATIC_DIR = SCRIPTS_DIR / "static"
@@ -112,6 +113,28 @@ def _read_log_tail(run_dir: Path, max_lines: int = 120) -> str:
 @app.get("/")
 def index():
     return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/research")
+def research():
+    return FileResponse(STATIC_DIR / "research.html")
+
+
+@app.get("/api/research")
+def research_runs():
+    from acoustic_recognition.experiment import reports
+
+    return reports(RESEARCH_RUNS)
+
+
+@app.get("/api/research/{dataset}/{split}/{run_id}/{filename}")
+def research_csv(dataset: str, split: str, run_id: str, filename: str):
+    if filename not in ("metrics.csv", "predictions.csv", "history.csv", "split_manifest.csv"):
+        raise HTTPException(status_code=404)
+    path = (RESEARCH_RUNS / dataset / split / run_id / filename).resolve()
+    if not path.is_relative_to(RESEARCH_RUNS.resolve()) or not path.is_file():
+        raise HTTPException(status_code=404)
+    return FileResponse(path, media_type="text/csv", filename=filename)
 
 
 @app.get("/api/runs")

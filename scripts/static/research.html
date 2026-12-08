@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>机器声异常检测实验</title>
+<style>
+  :root { color-scheme: light; font: 15px/1.55 system-ui, sans-serif; color: #182622; background: #f5f7f4; }
+  body { max-width: 1180px; margin: auto; padding: 32px 18px; }
+  h1 { margin: 12px 0 4px; font-size: clamp(1.6rem, 4vw, 2.5rem); }
+  h2 { font-size: 1.25rem; }
+  a { color: #116952; }
+  header p { color: #475952; }
+  section { margin: 26px 0; padding: 6px 18px 18px; background: white; border: 1px solid #dce5de; border-radius: 9px; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 9px 10px; border-bottom: 1px solid #e6ece8; text-align: left; white-space: nowrap; }
+  th { background: #e8f1ec; color: #234c3f; font-weight: 600; }
+  td a { margin-right: 9px; }
+  #status { color: #475952; }
+</style>
+<header>
+  <a href="/">训练监控</a>
+  <h1>机器声异常检测实验</h1>
+  <p>DCASE 2026、DCASE 2025 和 MIMII-DUE。AUC、pAUC 和 Ω 以百分比显示。</p>
+</header>
+<section>
+  <h2>按数据集和划分比较</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>数据集 / 划分</th><th>实验</th><th>种子数</th><th>Source AUC</th><th>Target AUC</th><th>pAUC</th><th>Ω 均值 ± 标准差</th></tr></thead>
+    <tbody id="groups"></tbody>
+  </table></div>
+</section>
+<section>
+  <h2>运行记录</h2>
+  <p id="status" role="status">正在加载运行记录</p>
+  <div class="scroll"><table>
+    <thead><tr><th>数据集 / 划分</th><th>运行</th><th>状态</th><th>Ω</th><th>文件</th></tr></thead>
+    <tbody id="runs"></tbody>
+  </table></div>
+</section>
+<script>
+  const percent = value => value == null ? "—" : (100 * value).toFixed(2);
+  const labels = { complete: "完成", running: "运行中", trained: "已训练", failed: "失败" };
+  function row(table, values) {
+    const tr = table.insertRow();
+    for (const value of values) tr.insertCell().textContent = value;
+    return tr;
+  }
+  async function refresh() {
+    const status = document.querySelector("#status");
+    try {
+      const response = await fetch("/api/research", {cache: "no-store"});
+      if (!response.ok) throw Error(response.status);
+      const data = await response.json();
+      const groups = document.querySelector("#groups");
+      const runs = document.querySelector("#runs");
+      groups.replaceChildren();
+      runs.replaceChildren();
+      for (const group of data.groups) {
+        const omega = percent(group.omega_mean) + (group.omega_std == null ? "" : " ± " + percent(group.omega_std));
+        row(groups, [group.dataset + " / " + group.split, group.experiment, group.seeds.length,
+          percent(group.auc_source_mean), percent(group.auc_target_mean), percent(group.pauc_mean), omega]);
+      }
+      for (const run of data.runs) {
+        const tr = row(runs, [run.dataset + " / " + run.split, run.id, labels[run.status], percent(run.omega)]);
+        if (run.error) tr.title = run.error;
+        const cell = tr.insertCell();
+        if (run.status !== "complete") continue;
+        const files = [["metrics.csv", "分组指标"], ["predictions.csv", "逐条分数"], ["split_manifest.csv", "训练划分"]];
+        if (run.model === "dense_ae") files.push(["history.csv", "逐轮损失"]);
+        for (const [filename, label] of files) {
+          const link = document.createElement("a");
+          link.href = "/api/research/" + [run.dataset, run.split, run.id, filename].map(encodeURIComponent).join("/");
+          link.textContent = label;
+          cell.append(link);
+        }
+      }
+      status.textContent = data.runs.length + " 次运行";
+    } catch (error) {
+      status.textContent = "运行记录加载失败，稍后重试";
+    }
+  }
+  refresh();
+  setInterval(refresh, 15000);
+</script>

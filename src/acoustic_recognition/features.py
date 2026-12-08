@@ -20,10 +20,10 @@ def dasheng_encoder(device):
 
 
 @lru_cache(maxsize=1)
-def nadasheng_encoder(device):
+def noise_aware_encoder(model_id, device):
     from nassl.utils.restore import restore_model
 
-    return restore_model(model_id="dcase2026_nadasheng_seed0", device=str(device)).eval()
+    return restore_model(model_id=model_id, device=str(device)).eval()
 
 
 def read_audio(path):
@@ -39,9 +39,13 @@ def extract(paths, feature, device, batch_size):
     mel = torchaudio.transforms.MelSpectrogram(
         sample_rate=16000, n_fft=1024, hop_length=320, n_mels=64,
     ).to(device) if feature == "logmel" else None
-    encoder = {"dasheng": dasheng_encoder, "nadasheng": nadasheng_encoder}.get(feature)
-    if encoder is not None:
-        encoder = encoder(device)
+    noise_aware = feature.startswith("dcase2026_na")
+    if noise_aware:
+        encoder = noise_aware_encoder(feature, device)
+    elif feature == "dasheng":
+        encoder = dasheng_encoder(device)
+    else:
+        encoder = None
     batches = []
     with ThreadPoolExecutor(max_workers=4) as pool:
         for offset in range(0, len(paths), batch_size):
@@ -49,7 +53,7 @@ def extract(paths, feature, device, batch_size):
             for _, group in groupby(clips, key=lambda clip: clip.shape):
                 wave = torch.from_numpy(np.stack(list(group))).to(device)
                 clips_count, channels, samples = wave.shape
-                if feature == "nadasheng":
+                if noise_aware:
                     embedding = encoder(wave[:, 0], wave[:, 1]).mean(dim=1)
                     batches.append(embedding[:, None].cpu())
                     continue

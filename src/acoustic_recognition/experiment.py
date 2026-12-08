@@ -55,7 +55,7 @@ def section_features(paths, config, device, cache_file):
     return select_channels(features, config["channels"])
 
 
-def execute(config, run, data_root, cache_root, project, device, stage):
+def execute(config, run, data_root, cache_root, project, device, stage, keep_checkpoints):
     dataset, split = config["dataset"], config["split"]
     benchmark = list(sections(data_root, dataset, split))
     for section in benchmark:
@@ -64,15 +64,19 @@ def execute(config, run, data_root, cache_root, project, device, stage):
 
     cache = cache_root / dataset / split / config["feature"] if cache_root else None
     checkpoints = run / "checkpoints"
+    fitted = {}
     if stage in ("train", "train-test"):
-        checkpoints.mkdir()
+        if keep_checkpoints:
+            checkpoints.mkdir()
         history, membership = [], []
         for section in benchmark:
             train, val = holdout(section.train, config["validation_fraction"], config["seed"])
             features = section_features(section.train, config, device,
                                         cache / f"{section.key}-train.npy" if cache else None)
             state, losses = fit_model(features, train, val, config, device)
-            torch.save(state, checkpoints / f"{section.key}.pt")
+            if keep_checkpoints:
+                torch.save(state, checkpoints / f"{section.key}.pt")
+            fitted[section.key] = state
             history.extend({"machine": section.machine, "section": section.number, **row} for row in losses)
             for role, indices in (("train", train), ("validation", val)):
                 membership.extend({"machine": section.machine, "section": section.number,
@@ -90,7 +94,8 @@ def execute(config, run, data_root, cache_root, project, device, stage):
     for section in benchmark:
         test = section_features(section.test, config, device,
                                 cache / f"{section.key}-test.npy" if cache else None)
-        state = torch.load(checkpoints / f"{section.key}.pt", map_location="cpu", weights_only=True)
+        state = (torch.load(checkpoints / f"{section.key}.pt", map_location="cpu", weights_only=True)
+                 if stage == "test" else fitted.pop(section.key))
         scores = score_clips(test, state, config, device)
         section_rows = []
         for path, score in zip(section.test, scores, strict=True):
@@ -140,6 +145,7 @@ def main():
     new.add_argument("--split", choices=("dev", "eval"))
     new.add_argument("--seed", type=int)
     new.add_argument("--train-only", action="store_true")
+    new.add_argument("--keep-checkpoints", action="store_true")
     replay = commands.add_parser("test")
     replay.add_argument("run", type=Path)
     commands.add_parser("report")
@@ -166,19 +172,24 @@ def main():
         run.mkdir(parents=True)
         write_json(run / "config.json", config)
         stage = "train" if args.train_only else "train-test"
+        keep_checkpoints = args.train_only or args.keep_checkpoints
     else:
         run = args.run
         config = json.loads((run / "config.json").read_text(encoding="utf-8"))
+        if not (run / "checkpoints").is_dir():
+            parser.error("test requires a run created with --train-only or --keep-checkpoints")
         stage = "test"
+        keep_checkpoints = True
 
     torch.set_num_threads(2)
     device = torch.device(args.device)
     info = {**config, "id": run.name, "status": "running", "device": str(device),
-            "torch": torch.__version__, "data_root": str(args.data_root.resolve())}
+            "torch": torch.__version__, "data_root": str(args.data_root.resolve()),
+            "keep_checkpoints": keep_checkpoints}
     write_json(run / "run.json", info)
     print(f"Run: {run}", flush=True)
     try:
-        execute(config, run, args.data_root, args.cache_root, args.project, device, stage)
+        execute(config, run, args.data_root, args.cache_root, args.project, device, stage, keep_checkpoints)
     except (Exception, KeyboardInterrupt) as exc:
         write_json(run / "run.json", {**info, "status": "failed", "error": str(exc)})
         raise

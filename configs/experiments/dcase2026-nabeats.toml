@@ -1,0 +1,5 @@
+dataset = "dcase2026"
+experiment = "merl-nabeats-mean-knn"
+feature = "dcase2026_nabeats_seed0"
+feature_batch_size = 8
+note = "MERL released seed-0 NA-BEATs encoder, our mean pooling and kNN back end."

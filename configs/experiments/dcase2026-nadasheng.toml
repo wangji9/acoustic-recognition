@@ -1,5 +1,5 @@
 dataset = "dcase2026"
 experiment = "merl-nadasheng-mean-knn"
-feature = "nadasheng"
+feature = "dcase2026_nadasheng_seed0"
 feature_batch_size = 12
 note = "MERL released seed-0 NA-Dasheng encoder, our mean pooling and kNN back end."

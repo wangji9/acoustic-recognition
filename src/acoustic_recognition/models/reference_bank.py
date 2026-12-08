@@ -100,6 +100,24 @@ def fit(features, train, domains, config, validation=None):
         lower, center, upper = np.quantile(scores, (0.25, 0.5, 0.75), axis=1)
         state["band_center"] = torch.from_numpy(center)
         state["band_scale"] = torch.from_numpy(np.maximum(upper - lower, 1e-6))
+    if config.get("normal_band_reliability"):
+        errors=[]
+        for bank in banks:
+            vectors=bank["reference"].numpy()
+            distances=angular(vectors,vectors)
+            np.fill_diagonal(distances,np.inf)
+            raw=closest(distances,config["k"])
+            nearest=distances.argmin(axis=1)
+            radius=bank["radii"].numpy()
+            err=raw/np.maximum(radius[nearest],.25*np.median(radius)).clip(min=1e-6)**config["density_strength"]
+            errors.append(err)
+        normal=np.stack(errors)
+        lo,source_middle,hi=np.quantile(normal[:,source],(.25,.5,.75),axis=1)
+        uncertainty=np.abs(np.median(normal[:,~source],axis=1)-source_middle)/(hi-lo).clip(min=1e-6)
+        # Shrink the target effect toward zero because only nine target clips enter the fit.
+        penalty=uncertainty*(~source).sum()/((~source).sum()+9)
+        reliability=(1/(1+penalty)).clip(min=.35)
+        state["band_reliability"]=torch.from_numpy(reliability)
     return state, []
 
 
@@ -150,6 +168,13 @@ def predict(features, state, config):
     scores = view_scores(features, state, config)
     if "band_center" in state:
         scores = (scores - state["band_center"].numpy()[:, None]) / state["band_scale"].numpy()[:, None]
+        if "band_reliability" in state:
+            weight=state["band_reliability"].numpy()
+            common=np.average(scores,axis=0,weights=weight)
+            residual=(scores-common)*weight[:,None]
+            peaks=np.sort(residual,axis=0)[-2:].mean(axis=0)
+            mix=config["band_common_weight"]
+            return mix*common+(1-mix)*peaks
         common = np.median(scores, axis=0)
         peaks = np.sort(scores, axis=0)[-2:].mean(axis=0)
         weight = config["band_common_weight"]

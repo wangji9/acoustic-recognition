@@ -51,6 +51,8 @@ def variants():
         name="P5-NA-BEATs-ConditionalBandManifold-"+("TargetShrinkage" if target else "Shared")
         yield name,dict(model="conditional_tube",feature="dcase2026_nabeats_seed0_grid",channels="bands_rdp4",
                        prototypes=8,components=32,target_calibration=target)
+    yield "P5-NA-BEATs-DomainStabilityWeightedBands",dict(model="local_knn",feature="dcase2026_nabeats_seed0_grid",
+          channels="bands_rdp4",k=3,density_strength=.75,band_common_weight=.35,normal_band_reliability=True)
 
 
 def fusion_specs():
@@ -75,6 +77,9 @@ def followup_fusions():
                    weights=[6,3,3,2],normalization="iqr")
     yield dict(name="R6-Structured-Reliability-Consensus",members=base+list(evidence.values()),
                weights=[6,3,3,1,1,1,1,2],normalization="iqr")
+    yield dict(name="R6-NormalStability-CyclicStereo",members=[base[0],
+               "NA-BEATs-DomainBalanced-FrequencyKNN-Common35",base[2],"P5-NA-BEATs-DomainStabilityWeightedBands"],
+               weights=[6,3,3,1],normalization="iqr")
 
 
 def physical_controls():

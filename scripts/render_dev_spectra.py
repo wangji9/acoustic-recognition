@@ -147,7 +147,11 @@ def prediction_figure(section, pair, predictor, channel, fs, durations, path):
         details.append(dict(t0=left,t1=left+step,hz0=bottom*1000,hz1=(bottom+freq_step)*1000,
                             p95_ratio=float(ratio[i,ti,fi]),residual_db=float(np.abs(residual[i]).mean()),
                             projection_mae_db=float(np.abs(actual[i,lag:]-projected[i]).mean()),
-                            dynamics_mae_db=float(np.abs(projected[i]-pred[i]).mean()), model_score=float(nll[i].mean())))
+                            dynamics_mae_db=float(np.abs(projected[i]-pred[i]).mean()), model_score=float(nll[i].mean()),
+                            trace=dict(first_window=lag, window_seconds=step, frequency_hz=((np.arange(256)*4+2.5)*fs/2048).tolist(),
+                                       observed=actual[i,lag:].astype(float).round(2).tolist(),
+                                       forecast=pred[i].astype(float).round(2).tolist(),
+                                       window_nll=nll[i].astype(float).round(5).tolist())))
     fig.colorbar(power_map,ax=list(axes[:2,:].flat),label="FFT band power (dB re 1)")
     fig.colorbar(im,ax=list(axes[2]),label="Residual (dB)")
     fig.suptitle(section.machine+" | One-step normal spectral forecast | P1, seed 42")

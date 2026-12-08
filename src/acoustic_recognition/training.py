@@ -4,6 +4,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from .early_stopping import EarlyStopping
+from .models import paired_canonical
 from .models.dense_ae import DenseAE
 from .models.noise_reference import NoiseReferenceAE
 from .models import (condition_adapter, masked_band, normal_adapter, reference_bank, switching_tokens,
@@ -14,6 +15,8 @@ from .models import intervention_metric, normal_transport, patch_learning, seman
 
 def fit_model(features, train, validation, config, device, on_epoch=lambda *_: None,
               on_validate=lambda *_: None, on_train=lambda *_: None, domains=None, conditions=None, teacher=None):
+    if config["model"] == "paired_canonical":
+        return paired_canonical.fit(features,train,validation,domains,config,device)
     if config["model"] in patch_learning.MODELS:
         return patch_learning.fit(features, train, validation, domains, config, device, on_epoch, on_validate,
                                   on_train, teacher)

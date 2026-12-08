@@ -65,6 +65,16 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
             raise FileNotFoundError(f"{dataset}/{split}/{section.key}: missing WAVs under {data_root}")
 
     cache = cache_root / dataset / split / config["feature"] if cache_root else None
+    def input_features(section, part, scope):
+        def load_feature(name, channels):
+            location = cache_root/dataset/split/name/(section.key+"-"+part+".npy") if cache_root else None
+            return section_features(getattr(section,part), {**config,"feature":name,"channels":channels},
+                                    device,location,progress,part+"_features",scope)
+        main = load_feature(config["feature"], config["channels"])
+        if config.get("paired_feature"):
+            second = load_feature(config["paired_feature"], config["channels"])
+            return np.concatenate((main,second),axis=-1)
+        return main
     checkpoints = run / "checkpoints"
     fitted = {}
     if stage in ("train", "train-test"):
@@ -76,9 +86,7 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
                      "section_index": index, "section_total": len(benchmark)}
             train, val = holdout(section.train, config["validation_fraction"], config["seed"])
             domains = np.array([wav.name.split("_")[2] for wav in section.train])
-            features = section_features(section.train, config, device,
-                                        cache / f"{section.key}-train.npy" if cache else None,
-                                        progress, "train_features", scope)
+            features = input_features(section, "train", scope)
             teacher = None
             if config.get("teacher_feature"):
                 name = config["teacher_feature"]
@@ -135,9 +143,7 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
     for index, section in enumerate(benchmark, 1):
         scope = {"machine": section.machine, "section": section.number,
                  "section_index": index, "section_total": len(benchmark)}
-        test = section_features(section.test, config, device,
-                                cache / f"{section.key}-test.npy" if cache else None,
-                                progress, "test_features", scope)
+        test = input_features(section, "test", scope)
         state = (torch.load(checkpoints / f"{section.key}.pt", map_location="cpu", weights_only=True)
                  if stage == "test" else fitted.pop(section.key))
         progress.emit("score", **scope, current=0, total=len(section.test), unit="clip")

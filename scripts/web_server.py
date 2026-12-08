@@ -162,7 +162,7 @@ def dev_spectra(machine: Literal["ToyCar", "ToyCarEmu", "bearingEmu", "fan", "ge
     chosen = root / run if run else predictor
     if not (chosen/"summary.json").is_file() or not (chosen/"predictions.csv").is_file():
         raise HTTPException(404, "该运行尚无 Dev 逐录音结果")
-    base = DEV_PARADIGMS / "spectra" / predictor.name / chosen.name / machine
+    base = DEV_PARADIGMS / "spectra" / "window-traces" / predictor.name / chosen.name / machine
     base.mkdir(parents=True, exist_ok=True)
     dest = base / f"{domain}-ch{channel}-{focus}"
     with (base / (dest.name+".lock")).open("a") as lock:

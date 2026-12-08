@@ -16,6 +16,7 @@
     <nav aria-label="仪表盘导航">
       <a href="#live">实时实验</a>
       <a href="#iterations">Dev 迭代</a>
+      <a href="#spectra">频谱诊断</a>
       <a href="#paper">论文结果</a>
       <a href="/legacy">原监控</a>
     </nav>
@@ -91,7 +92,7 @@
         <label>选例<select id="specFocus"><option value="miss">最低分异常</option><option value="false_alarm">最高分正常</option></select></label>
         <button id="specLoad" type="button">查看诊断</button>
       </div>
-      <div id="specStatus" role="status"></div><div id="specCases"></div><div id="specFigures"></div>
+      <div id="specStatus" role="status"></div><div id="specCases"></div><div id="specTrace"></div><div id="specFigures"></div>
     </section>
     <section id="paper" class="panel paper">
       <div class="panel-head"><div><h2>论文对比表</h2><p class="muted">跨种子均值 ± 样本标准差，单位为 %</p></div>

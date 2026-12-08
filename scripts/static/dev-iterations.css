@@ -15,4 +15,7 @@
 #specFigures figcaption,#specStatus{color:#41566b;padding:.55rem 0;overflow-wrap:anywhere}
 #specCases p{margin:.4rem 0;overflow-wrap:anywhere}
 #spectra .filters select{max-width:min(32rem,80vw)}
+#specTrace:not(:empty){padding:.8rem 0}
+#specTrace input{width:min(36%,28rem);vertical-align:middle;margin:0 1rem;accent-color:#00746b}
+#specTrace svg{display:block;width:100%;max-height:16rem;font:13px sans-serif;fill:#27404c}
 @media(max-width:850px){.iter-layout{grid-template-columns:minmax(0,1fr)}.iter-layout aside{border:0;padding:0}}

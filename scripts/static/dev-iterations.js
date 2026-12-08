@@ -81,19 +81,59 @@
   }
   get("iterMetric").onchange=draw;
   let requestId=0;
+  function windowTrace(pair) {
+    const region=get("specTrace"), select=node("select",""), range=node("input",""), label=node("output","");
+    select.append(new Option("异常录音","1"),new Option("正常录音","0"));
+    select.setAttribute("aria-label","逐窗查看录音");
+    range.type="range";range.min=0;range.max=pair[0].diagnosis.trace.forecast.length-1;
+    range.setAttribute("aria-label","逐窗预测时间");
+    range.value=0;
+    const plot=document.createElementNS("http://www.w3.org/2000/svg","svg");
+    plot.setAttribute("viewBox","0 0 920 195");plot.setAttribute("role","img");plot.setAttribute("aria-label","所选窗口实测和预测频谱");
+    region.replaceChildren(node("h3","逐窗频谱回放"),select,range,label,plot);
+    const traces=pair.map(x=>x.diagnosis.trace);
+    const bounds=traces.flatMap(t=>[...t.observed.flat(),...t.forecast.flat()]);
+    const low=5*Math.floor(Math.min(...bounds)/5),high=5*Math.ceil(Math.max(...bounds)/5);
+    function redraw(){
+      const trace=traces[Number(select.value)],index=Number(range.value),start=(index+trace.first_window)*trace.window_seconds;
+      label.textContent=start.toFixed(3)+"–"+(start+trace.window_seconds).toFixed(3)+" s ｜ 双通道窗 NLL "+trace.window_nll[index].toFixed(3);
+      plot.replaceChildren();
+      function mark(tag,attrs,text="") {
+        const e=document.createElementNS(plot.namespaceURI,tag);
+        for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);
+        e.textContent=text;plot.append(e);
+      }
+      const y=v=>148-122*(v-low)/(high-low||1),x=hz=>64+825*hz/8000;
+      for(let v=low;v<=high;v+=10){
+        mark("line",{x1:64,x2:889,y1:y(v),y2:y(v),stroke:"#dbe3e8"});
+        mark("text",{x:58,y:y(v)+4,"text-anchor":"end"},v);
+      }
+      for(let v=0;v<=8;v+=2) mark("text",{x:x(v*1000),y:171,"text-anchor":"middle"},v);
+      mark("text",{x:64,y:17},"FFT 频带功率 (dB re 1)");
+      mark("text",{x:450,y:190},"频率 (kHz)");
+      for (const [key,color,title,lx] of [["observed","#0072b2","实测",700],["forecast","#d55e00","预测",792]]){
+        const points=trace[key][index].map((v,i)=>x(trace.frequency_hz[i]).toFixed(1)+","+y(v).toFixed(1)).join(" ");
+        mark("polyline",{points,fill:"none",stroke:color,"stroke-width":1.6});
+        mark("line",{x1:lx,x2:lx+22,y1:12,y2:12,stroke:color,"stroke-width":2});
+        mark("text",{x:lx+26,y:17},title);
+      }
+    }
+    select.onchange=redraw;range.oninput=redraw;redraw();
+  }
   async function loadSpectra() {
     const id=++requestId;
     const query=new URLSearchParams({run:get("specRun").value,machine:get("specMachine").value,domain:get("specDomain").value,
       channel:get("specChannel").value,focus:get("specFocus").value});
     const url="/api/lab/dev-spectra?"+query;
     get("specStatus").textContent="正在读取录音并生成频谱…";
-    get("specCases").replaceChildren();get("specFigures").replaceChildren();
+    get("specCases").replaceChildren();get("specFigures").replaceChildren();get("specTrace").replaceChildren();
     try {
       const response=await fetch(url);
       if (!response.ok) throw Error("HTTP "+response.status);
       const info=await response.json();
       if(id!==requestId)return;
       get("specStatus").textContent="个案运行 "+info.run+" ｜ 频谱预测器 "+info.predictor;
+      windowTrace(info.pair);
       for (const r of info.pair) {
         const score=Number(r.score), label=Number(r.label), d=r.diagnosis, threshold=info.threshold;
         const outcome=threshold===null?"缺少验证阈值":score>threshold?(label?"检出":"误报"):(label?"漏检":"正确接受");

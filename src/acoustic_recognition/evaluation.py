@@ -8,6 +8,7 @@ from sklearn.metrics import roc_auc_score
 from .models import (condition_adapter, dense_ae, knn, masked_band, normal_adapter, reference_bank, switching_tokens,
                      temporal_bank, temporal_corruption, temporal_paradigms, temporal_tokens)
 from .models.noise_reference import NoiseReferenceAE
+from .models import paired_canonical
 from .models import active_acoustic, operating_state, recording_density, semantic_state, state_paradigms
 
 
@@ -15,6 +16,8 @@ from .models import intervention_metric, normal_transport, patch_learning, seman
 
 
 def score_clips(features, state, config, device):
+    if config["model"] == "paired_canonical":
+        return paired_canonical.predict(features,state,config,device)
     if config["model"] in patch_learning.MODELS:
         return patch_learning.predict(features, state, config, device)
     if config.get("latent_transport"):

@@ -107,6 +107,7 @@ def saved_metrics(meta, path):
 
 def lab_detail(meta, path, legacy_machines, legacy_name, active_official):
     curves, events = defaultdict(list), []
+    training = {}
     metrics = []
     events = jsonl(path / "events.jsonl")
     actual_events = bool(events)
@@ -122,6 +123,9 @@ def lab_detail(meta, path, legacy_machines, legacy_name, active_official):
                 curves[f'{prefix}{event["machine"]}/{event["section"]}'].append(event)
             if event["phase"] == "evaluate" and all(key in event for key in METRICS[:3]):
                 metrics.append({"split": meta["split"], "score": "", **event})
+            if event["phase"] == "fitted" and event.get("trained_epochs"):
+                key = f'{event["machine"]}/{event["section"]}'
+                training[key] = {name: event[name] for name in ("trained_epochs", "selected_epoch", "stop_reason")}
     else:
         active = active_official(meta["epochs"]) if meta["protocol"] == "official" and meta["status"] == "running" else {}
         for mode, machine in legacy_machines():
@@ -144,7 +148,7 @@ def lab_detail(meta, path, legacy_machines, legacy_name, active_official):
             if meta["protocol"] == "joint" and series:
                 break
     saved = list(saved_metrics(meta, path))
-    return {"run": meta, "curves": curves, "events": events[-48:], "metrics": saved or metrics,
+    return {"run": meta, "curves": curves, "training": training, "events": events[-48:], "metrics": saved or metrics,
             "time_window": [events[0]["time"], events[-1]["time"]] if actual_events else [],
             "has_predictions": (path / "predictions.csv").is_file(),
             "has_events": (path / "events.jsonl").is_file()}

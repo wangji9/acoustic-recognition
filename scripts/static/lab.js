@@ -258,8 +258,12 @@ function lossView() {
     }
     return;
   }
-  put("lossReadout", "第 " + latest.epoch + " 轮 · " + latest.train_loss.toPrecision(4)
-    + " / " + latest.validation_loss.toPrecision(4));
+  const fitted = detail?.training?.[byId("curve").value];
+  const best = chartSeries.reduce((lowest, row) => row.validation_loss < lowest.validation_loss ? row : lowest);
+  const stopping = {patience: "验证早停", epoch_limit: "达到轮次上限"}[fitted?.stop_reason];
+  put("lossReadout", ["已训练 " + latest.epoch + (run?.epochs ? " / " + run.epochs : "") + " 轮",
+    "最低验证损失在第 " + (fitted?.selected_epoch ?? best.epoch) + " 轮", stopping,
+    latest.train_loss.toPrecision(4) + " / " + latest.validation_loss.toPrecision(4)].filter(Boolean).join(" · "));
   seriesPlot(byId("lossPlot"), chartSeries,
     [{key: "train_loss", color: "#087763"}, {key: "validation_loss", color: "#4669c6"}],
     null, row => "Epoch " + row.epoch);
@@ -307,7 +311,7 @@ async function refreshRun() {
   const run = data.run;
   put("runTitle", names[run.experiment] || run.experiment);
   put("runMeta", [datasetNames[run.dataset], run.split, run.seed == null ? "历史记录" : "Seed " + run.seed,
-    run.epochs ? run.epochs + " 轮" : run.model === "fusion" ? "分数融合" : "冻结特征 / 正常参考"].join(" · "));
+    run.epochs ? "上限 " + run.epochs + " 轮" : run.model === "fusion" ? "分数融合" : "冻结特征 / 正常参考"].join(" · "));
   put("runBadge", statusLabels[run.status] || run.status);
   byId("runBadge").className = "badge " + run.status;
   const note = run.protocol === "joint" ? "历史合训。开发集与评估集机型的正常样本共同参与训练，曲线反映同一次训练。"

@@ -32,7 +32,8 @@ def patch_distances(patches, banks, config):
 def fit(features, train, validation, domains, config, device):
     data = torch.as_tensor(features, device=device)
     source = domains[train] == "source"
-    banks = [patch_vectors(data[train[indices]], config).flatten(0, 1)
+    normal = data[train]
+    banks = [patch_vectors(normal[indices], config).flatten(0, 1)
              for indices in (source, ~source) if indices.any()]
     errors = patch_distances(patch_vectors(data[validation], config), banks, config)
     scale = errors.median(dim=0).values

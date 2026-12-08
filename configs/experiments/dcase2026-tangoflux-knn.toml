@@ -3,5 +3,5 @@ experiment = "tangoflux-knn"
 model = "knn"
 feature = "tangoflux"
 channels = "near"
-feature_batch_size = 6
+feature_batch_size = 2
 note = "TangoFlux published audio VAE. Near-channel input replicated to the native stereo layout."

@@ -57,7 +57,7 @@ def encoder(name, device):
         from muq import MuQ
         model = MuQ.from_pretrained(path)
     elif name == "m2d":
-        upstream = root.parent.parent / "upstream" / "m2d" / "m2d-0.4.0"
+        upstream = root.parent.parent / "upstream" / "m2d" / "m2d-master"
         sys.path.insert(0, str(upstream))
         from m2d.runtime_audio import RuntimeM2D
         model = RuntimeM2D(weight_file=str(path / "m2d_vit_base-80x608p16x16-221006-mr7_enconly" /

@@ -293,6 +293,16 @@ def table_csv(table):
     return stream.getvalue()
 
 
+def latex_machine(label):
+    if label.endswith("Emu"):
+        return r"\shortstack[r]{" + label[:-3] + r"\\Emu}"
+    # Longer CamelCase names fit as two lines while retaining the benchmark label.
+    for index, char in enumerate(label[3:], 3):
+        if len(label) > 10 and char.isupper():
+            return r"\shortstack[r]{" + label[:index] + r"\\" + label[index:] + "}"
+    return label
+
+
 def table_latex(table):
     columns = [*table["machines"], "Total"]
     newline = r" \\"
@@ -306,7 +316,8 @@ def table_latex(table):
     lines = ["% Requires booktabs from the AAAI Author Kit."]
     header = [r"\small", r"\setlength{\tabcolsep}{1.6pt}",
               r"\begin{tabular}{lr" + "r" * (len(columns) + 2) + "}", r"\toprule",
-              "Method & Runs & " + " & ".join([*columns, "Time (s)", "First start"]) + newline, r"\midrule"]
+              "Method & Runs & " + " & ".join([*(latex_machine(column) for column in columns),
+                                               "Time (s)", "First start"]) + newline, r"\midrule"]
     footer = [r"\bottomrule", r"\end{tabular}", r"\end{table*}", ""]
     best = {}
     for candidate in (row for row in table["rows"] if row["protocol"] == "section"):

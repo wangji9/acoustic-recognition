@@ -476,6 +476,7 @@ async function refreshTable() {
     if (token !== generation) return;
     byId("numberedReports").hidden = study !== "numbered" || !data.report_ready;
     byId("temporalReports").hidden = study !== "temporal" || !data.report_ready;
+    byId("frequencyReports").hidden = study !== "frequency" || !data.report_ready;
     const container = byId("paperTable");
     if (!data.rows.length) {
       container.replaceChildren(make("div", study === "numbered" ? "此划分暂无已锁定且完成的 E0–E7 结果。" : "此划分暂无已完成实验。", "empty"));

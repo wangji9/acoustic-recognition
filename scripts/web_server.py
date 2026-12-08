@@ -40,6 +40,7 @@ STATIC_DIR = SCRIPTS_DIR / "static"
 GPU_HISTORY = Path(os.getenv("ACOUSTIC_GPU_HISTORY", RESEARCH_RUNS.parent / "logs/gpu"))
 NUMBERED_REPORT = RESEARCH_RUNS.parent / "reports/aaai-six-directions"
 TEMPORAL_REPORT = RESEARCH_RUNS.parent / "reports/aaai-temporal-paradigms"
+FREQUENCY_REPORT = RESEARCH_RUNS.parent / "reports/aaai-frequency-refinement"
 
 for d in (WORK, DATASETS_ART, EXP_ART, SOTA_ART, LOGS_DIR):
     d.mkdir(parents=True, exist_ok=True)
@@ -173,7 +174,7 @@ def lab_domain_export(key: str):
 @app.get("/api/lab/table")
 def lab_table(dataset: Literal["dcase2026", "dcase2025", "mimii_due"] = "dcase2026",
               split: Literal["dev", "eval"] = "dev", metric: str = "omega", format: str = "json",
-              study: Literal["all", "numbered", "temporal"] = "all"):
+              study: Literal["all", "numbered", "temporal", "frequency"] = "all"):
     if metric not in lab_data.METRICS:
         raise HTTPException(status_code=422, detail="Unknown metric")
     table = lab_data.paper_rows(lab_items(), dataset, split, metric)
@@ -188,8 +189,9 @@ def lab_table(dataset: Literal["dcase2026", "dcase2025", "mimii_due"] = "dcase20
                 row["method"] = f'{number} / {row["method"]}'
         table["rows"] = rows
         table["report_ready"] = (NUMBERED_REPORT / "numbered-and-direction-metrics.csv").is_file()
-    if study == "temporal" and dataset == "dcase2026":
-        manifest = TEMPORAL_REPORT / "comparison.csv"
+    if study in ("temporal", "frequency") and dataset == "dcase2026":
+        report = TEMPORAL_REPORT if study == "temporal" else FREQUENCY_REPORT
+        manifest = report / "comparison.csv"
         methods = {row["method"] for row in lab_data.read_csv(manifest) if row["split"] == split}
         table["rows"] = [row for row in table["rows"] if row["method"] in methods]
         table["report_ready"] = manifest.is_file()
@@ -213,6 +215,18 @@ def numbered_report(filename: Literal["numbered-and-direction-metrics.csv", "met
 def temporal_report(filename: Literal["comparison.csv", "metrics-per-machine-and-seed.csv",
                                        "training-stopping.csv", "input-output-audit.csv"]):
     path = TEMPORAL_REPORT / filename
+    if not path.is_file():
+        raise HTTPException(status_code=404)
+    return FileResponse(path, media_type="text/csv", filename=filename)
+
+
+@app.get("/api/lab/frequency/{filename}")
+def frequency_report(filename: Literal["comparison.csv", "metrics-per-machine-and-seed.csv", "training-stopping.csv",
+                                        "paired-deltas.csv", "input-output-audit.csv", "dev-bad-cases.csv",
+                                        "eval-bad-cases.csv", "dev-domain-errors.csv", "eval-domain-errors.csv",
+                                        "dev-case-recovery.csv", "eval-case-recovery.csv",
+                                        "dev-bad-case-band-summary.csv", "dev-bad-case-bands.csv"]):
+    path = FREQUENCY_REPORT / filename
     if not path.is_file():
         raise HTTPException(status_code=404)
     return FileResponse(path, media_type="text/csv", filename=filename)

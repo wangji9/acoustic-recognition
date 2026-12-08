@@ -9,17 +9,22 @@ from .models.noise_reference import NoiseReferenceAE
 from .models import (condition_adapter, masked_band, normal_adapter, reference_bank, switching_tokens,
                      temporal_bank, temporal_corruption, temporal_paradigms, temporal_tokens)
 from .models import active_acoustic, operating_state, recording_density, semantic_state, state_paradigms
-from .models import intervention_metric, semantic_experts, sequential_bands, transition_density
+from .models import intervention_metric, normal_transport, semantic_experts, sequential_bands, transition_density
 
 
 def fit_model(features, train, validation, config, device, on_epoch=lambda *_: None,
               on_validate=lambda *_: None, on_train=lambda *_: None, domains=None, conditions=None):
+    if config.get("latent_transport"):
+        data, transport = normal_transport.fit(features, train, domains, config["seed"], device)
+        state, history = fit_model(data, train, validation, {**config, "latent_transport": False}, device,
+                                   on_epoch, on_validate, on_train, domains, conditions)
+        return {"transport": transport, "model_state": state}, history
     if config["model"] in ("transition_ar", "transition_diffusion"):
         return transition_density.fit(features, train, config, device)
     if config["model"] == "semantic_experts":
         return semantic_experts.fit(features, train, config, device)
     if config["model"] == "sequential_bands":
-        return sequential_bands.fit(features, train, config, device)
+        return sequential_bands.fit(features, train, domains, config, device)
     if config["model"] == "intervention_metric":
         return intervention_metric.fit(features, train, domains, config, device)
     if config["model"] == "operating_state":

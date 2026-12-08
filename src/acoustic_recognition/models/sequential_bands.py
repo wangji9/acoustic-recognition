@@ -7,7 +7,7 @@ from torch.nn import functional as F
 from .transition_density import log_gaussian
 
 
-def fit(features, train, config, device):
+def fit(features, train, domains, config, device):
     torch.manual_seed(config["seed"])
     data = F.normalize(torch.as_tensor(features[train], device=device), dim=-1).transpose(0, 1)
     center = data.mean(1, keepdim=True)
@@ -15,12 +15,20 @@ def fit(features, train, config, device):
     _, singular, axes = torch.pca_lowrank(data - center, q=rank + 8, center=False, niter=3)
     proj = axes[:, :, :rank] / (singular[:, None, :rank] / len(train)**0.5).clamp_min(1e-5)
     values = ((data - center) @ proj).transpose(0, 1)
+    if config.get("latent_band_domain"):
+        target = torch.as_tensor(domains[train] == "target", device=device)
+        shift = values[target].mean(0) - values[~target].mean(0)
+        values = values - target[:, None, None] * shift
     labels = KMeans(n_clusters=config["mixtures"], n_init=3, random_state=config["seed"]).fit_predict(
         values.flatten(1).cpu().numpy())
     groups = [values[torch.as_tensor(labels == k, device=device)] for k in range(config["mixtures"])]
     state = dict(center=center, proj=proj, means=torch.stack([g.mean(0) for g in groups]),
                  variance=torch.stack([g.var(0, unbiased=False).clamp_min(0.02) for g in groups]),
                  prior=torch.tensor([len(g) / len(train) for g in groups], device=device))
+    if config.get("latent_band_domain"):
+        state["means"] = torch.cat((state["means"], state["means"] + shift))
+        state["variance"] = state["variance"].repeat(2, 1, 1)
+        state["prior"] = state["prior"].repeat(2) / 2
     return {k: v.cpu() for k, v in state.items()}, []
 
 

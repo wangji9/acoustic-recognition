@@ -11,10 +11,17 @@ from .models.noise_reference import NoiseReferenceAE
 from .models import active_acoustic, operating_state, recording_density, semantic_state, state_paradigms
 
 
-from .models import intervention_metric, semantic_experts, sequential_bands, transition_density
+from .models import intervention_metric, normal_transport, semantic_experts, sequential_bands, transition_density
 
 
 def score_clips(features, state, config, device):
+    if config.get("latent_transport"):
+        transport = state["transport"]
+        weight = normal_transport.posterior(features, transport)
+        inner = {**config, "latent_transport": False}
+        source = score_clips(features, state["model_state"], inner, device)
+        target = score_clips(features - transport["shift"].numpy(), state["model_state"], inner, device)
+        return (1 - weight) * source + weight * target
     if config["model"] in ("transition_ar", "transition_diffusion"):
         return transition_density.predict(features, state, config, device)
     if config["model"] == "semantic_experts":

@@ -46,6 +46,13 @@ def report_rows(root, names):
     return rows
 
 
+def transported():
+    for name, config in variants():
+        if any(x in name for x in ("-Future", "-aligned", "-adaptive4", "-Intervention")):
+            option = "latent_band_domain" if config["model"] == "sequential_bands" else "latent_transport"
+            yield name + "-DomainTransport", {**config, option: True}
+
+
 def configs(report, candidates):
     directory = report / "configs"
     directory.mkdir(parents=True, exist_ok=True)
@@ -61,8 +68,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--transport", action="store_true")
     args = parser.parse_args()
     root = Path(os.environ["ACOUSTIC_RUN_ROOT"]) / "dcase2026/dev"
-    paths = configs(args.report, variants())
+    paths = configs(args.report, transported() if args.transport else variants())
     fits(root, paths, args.workers)
-    save(args.report / "comparison.csv", report_rows(root, paths))
+    save(args.report / "comparison.csv", report_rows(root, sorted(f.stem for f in (args.report / "configs").glob("*.toml"))))

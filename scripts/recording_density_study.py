@@ -10,7 +10,7 @@ from five_paradigm_study import fits, fusions
 from six_direction_study import completed, select
 
 
-def configurations(report, refinement, conditions=False, transfer=False):
+def configurations(report, stage):
     shared = dict(dataset="dcase2026", model="recording_density", channels="near", components=16,
                   epochs=240, learning_rate=0.04, early_stop_min_epochs=40,
                   early_stop_patience=25, early_stop_relative_delta=0.0001, joint=True)
@@ -21,17 +21,20 @@ def configurations(report, refinement, conditions=False, transfer=False):
         mode = "Joint" if joint else "Independent"
         trials[f"NA-BEATs-RDP4-{mode}Density16"] = dict(feature="dcase2026_nabeats_seed0_grid",
                                                         channels="bands_rdp4", joint=joint)
-    if refinement:
+    if stage == "refine":
         for rank, shift in ((16, True), (64, False), (64, True)):
             label = "DomainShift" if shift else ""
             trials[f"NA-BEATs-RDP4-{label}JointDensity{rank}"] = dict(feature="dcase2026_nabeats_seed0_grid",
                 channels="bands_rdp4", domain_shift=shift, components=rank)
         trials["NA-DaSheng-DomainShift-KernelDensity16"] = dict(feature=backbones["NA-DaSheng"], domain_shift=True)
-    if conditions:
+    if stage == "conditions":
         trials = {f"NA-BEATs-StateGaussian-{mode}": dict(model="operating_state", condition_labels=mode,
                   epochs=0, feature="dcase2026_nabeats_seed0_grid", channels="bands_rdp4", components=64)
                   for mode in ("hidden", "shuffled", "observed")}
-    if transfer:
+    if stage == "encoder":
+        trials = {"BEATs-NearMid-KernelDensity16": dict(feature="beats_layers", channels="beats_mid"),
+                  "BEATs-StereoMean-KernelDensity16": dict(feature="beats_layers", channels="beats_add")}
+    if stage == "transfer":
         shared = tomllib.loads(Path("configs/experiments/dcase2026-D5-final-cosine-15.toml").read_text())
         trials = {f"NA-BEATs-DomainContrastive-Attributes-{mode}": dict(condition_labels=mode, attribute_weight=0.2,
                   note="Train-only operating-condition auxiliary head on the D5 adapter.")
@@ -51,19 +54,18 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
     parser.add_argument("--workers", type=int, default=3)
-    parser.add_argument("--refine", action="store_true")
-    parser.add_argument("--conditions", action="store_true")
-    parser.add_argument("--transfer", action="store_true")
+    stages = parser.add_mutually_exclusive_group()
+    for stage in ("refine", "conditions", "transfer", "encoder"):
+        stages.add_argument("--" + stage, dest="stage", action="store_const", const=stage)
     args = parser.parse_args()
     root = Path(os.environ["ACOUSTIC_RUN_ROOT"]) / "dcase2026"
-    paths = configurations(args.report, args.refine, args.conditions, args.transfer)
+    paths = configurations(args.report, args.stage)
     fits(root / "dev", paths, args.workers)
-    if args.refine or args.conditions or args.transfer:
+    if args.stage:
         selected = select(completed(root / "dev"), tuple(paths))
-        filename = "conditions-frozen-eval.json" if args.conditions else "frozen-eval.json"
+        filename = "frozen-eval.json" if args.stage == "refine" else args.stage + "-frozen-eval.json"
         paired = []
-        if args.transfer:
-            filename = "transfer-frozen-eval.json"
+        if args.stage == "transfer":
             paired = [dict(name=name + "-FrequencyKNN", members=[name, "E6-rdp4-k3-s75"], weights=[2, 1],
                            normalization="iqr") for name in paths]
             fusions(root / "dev", paired)

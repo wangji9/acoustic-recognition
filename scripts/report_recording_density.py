@@ -38,9 +38,10 @@ def export(report):
     methods = [BASELINE, "D5-final-cosine-15"]
     for filename in ("frozen-eval.json", "conditions-frozen-eval.json"):
         methods.extend(json.loads((report / filename).read_text())["methods"])
-    transfer = report / "transfer-frozen-eval.json"
-    if transfer.is_file():
-        methods.extend(json.loads(transfer.read_text())["methods"])
+    for stage in ("encoder", "transfer"):
+        plan = report / (stage + "-frozen-eval.json")
+        if plan.is_file():
+            methods.extend(json.loads(plan.read_text())["methods"])
     root = Path(os.environ["ACOUSTIC_RUN_ROOT"]) / "dcase2026"
     summary, machines, convergence, cases, domain_errors = [], [], [], [], []
     for split in ("dev", "eval"):

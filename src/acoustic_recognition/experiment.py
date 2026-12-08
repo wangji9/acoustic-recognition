@@ -16,6 +16,7 @@ import torch
 from .benchmark_data import filename_label, labels_from_names, sections
 from .evaluation import metrics_for_section, score_clips, summarize
 from .features import extract, select_channels
+from .models import crisp_ad
 from .progress import Progress, write_json
 from .training import fit_model
 from .validation import holdout
@@ -147,7 +148,11 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
         state = (torch.load(checkpoints / f"{section.key}.pt", map_location="cpu", weights_only=True)
                  if stage == "test" else fitted.pop(section.key))
         progress.emit("score", **scope, current=0, total=len(section.test), unit="clip")
-        scores = score_clips(test, state, config, device)
+        if "routing" in config and config["model"]=="crisp_ad":
+            scores,refined=crisp_ad.evidence(test,state,config,device)
+        else:
+            scores=score_clips(test,state,config,device)
+            refined=None
         progress.emit("score", **scope, current=len(section.test), total=len(section.test), unit="clip")
         section_rows = []
         for path, score in zip(section.test, scores, strict=True):
@@ -157,6 +162,10 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
                                  "domain": domain, "label": label, "score": float(score)})
         predictions.extend(section_rows)
         metrics = metrics_for_section(section_rows, "mimii_due" if dataset == "mimii_due" else "dcase")
+        if refined is not None:
+            metrics["refined_fraction"]=float(refined.mean())
+            for row,decision in zip(section_rows,refined,strict=True):
+                row["refined"]=int(decision)
         rows.append({"machine": section.machine, "section": section.number, "clips": len(section.test),
                      "selected_epoch": state.get("best_epoch"), "trained_epochs": state.get("trained_epochs"),
                      "stop_reason": state.get("stop_reason"), **metrics})

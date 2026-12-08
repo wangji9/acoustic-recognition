@@ -9,6 +9,7 @@ from torch.nn import functional as F
 from sklearn.cluster import KMeans
 
 from ..early_stopping import EarlyStopping
+from . import evidence_router
 from .mechanical_evidence import compress, environment, mechanics
 
 
@@ -70,11 +71,12 @@ class RelativeContext(nn.Module):
         reference_dist=(z-expected).square().mean(-1)
         background_dist=(z-background).square().mean(-1)
         gap=reference_dist-(z-(z.sum(1,keepdim=True)-z)/(t-1)).square().mean(-1)
-        concept=(self.concepts(machine)-x[...,2*width+26:2*width+32]).square().mean(-1)
+        concept_values=self.concepts(machine)
+        concept=(concept_values-x[...,2*width+26:2*width+32]).square().mean(-1)
         result=dict(context=reference_dist,relative=reference_dist-.25*background_dist,
                     counterfactual=(z-counterfactual).square().mean(-1),
                     effect=self.effect(torch.cat((machine,expected,machine-expected),-1)).squeeze(-1),
-                    gap=gap,concept=concept,machine=machine,env=env,expected=expected)
+                    gap=gap,concept=concept,concept_values=concept_values,machine=machine,env=env,expected=expected)
         return result
 
 
@@ -116,7 +118,10 @@ def columns(result, state, config):
     context=pool(result["relative"])
     counterfactual=pool(result["counterfactual"])
     effect=pool(result["effect"])
-    manifold=manifold_distance(result["machine"],state,config.get("global_only",False))
+    latent=result["machine"]
+    if config.get("concept_supervision"):
+        latent=torch.cat((latent,result["concept_values"]),-1)
+    manifold=manifold_distance(latent,state,config.get("global_only",False))
     return torch.stack((context,counterfactual,effect,manifold,pool(result["gap"]),pool(result["concept"])),dim=1)
 
 
@@ -148,6 +153,8 @@ def objective(model,batch,anchors,config,generator=None):
 @torch.no_grad()
 def evaluate(model,data,anchors,group,config):
     hidden=torch.cat([model.encode(x)[1] for x in data.split(64)])
+    if config.get("concept_supervision"):
+        hidden=torch.cat((hidden,model.concepts(hidden)),-1)
     return learn_manifold(hidden,group,config["prototypes"],config["seed"])
 
 
@@ -205,19 +212,44 @@ def fit(features,train,val,domains,config,device,on_epoch,on_validate,on_train):
         stats=torch.cat([columns(model(x,anchors),state,config) for x in data[val].split(64)])
     lo,mid,hi=torch.quantile(stats,torch.tensor([.25,.50,.75],device=device),dim=0)
     state.update(calibration=mid,iqr=(hi-lo).clamp_min(.03))
+    if "routing" in config:
+        normal=data[val]
+        gen=torch.Generator(device=device).manual_seed(config["seed"]+500)
+        altered,_=mechanics(normal,width,gen)
+        with torch.no_grad():
+            probe=columns(model(altered,anchors),state,config)
+            weights=torch.as_tensor(config["score_weights"],device=device,dtype=stats.dtype)
+            paired=[((s-mid)/state["iqr"])@weights/weights.sum() for s in (stats,probe)]
+        state.update(evidence_router.fit(normal,altered,*paired,width,config["route_budget"]))
     return {k:v.cpu() if isinstance(v,torch.Tensor) else v for k,v in state.items()},history
 
 
 @torch.inference_mode()
-def predict(features,state,config,device):
+def evidence(features,state,config,device):
     s={k:v.to(device) if isinstance(v,torch.Tensor) else v for k,v in state.items()}
     model=RelativeContext(config["adapter_width"],config["context"]).to(device)
     model.load_state_dict(s["weights"])
     model.eval()
-    result=[]
+    scores,masks=[],[]
+    start=0
     for chunk in np.array_split(features,max(1,len(features)//64)):
-        raw=columns(model(prepare(chunk,s,device),s["anchors"]),s,config)
-        norm=(raw-s["calibration"])/s["iqr"]
-        weights=torch.as_tensor(config["score_weights"],device=device,dtype=norm.dtype)
-        result.append((norm@weights/weights.sum()).cpu().numpy())
-    return np.concatenate(result)
+        data=prepare(chunk,s,device)
+        if "routing" in config:
+            cheap,query=evidence_router.select(data,s,config["adapter_width"],config["routing"],config["route_budget"],start)
+        else:
+            cheap=torch.zeros(len(data),device=device)
+            query=torch.ones(len(data),device=device,dtype=torch.bool)
+        if query.any():
+            raw=columns(model(data[query],s["anchors"]),s,config)
+            norm=(raw-s["calibration"])/s["iqr"]
+            weights=torch.as_tensor(config["score_weights"],device=device,dtype=norm.dtype)
+            refined=norm@weights/weights.sum()
+            cheap[query]=refined if config.get("routing") in (None,"full") else .5*cheap[query]+.5*refined
+        scores.append(cheap.cpu().numpy())
+        masks.append(query.cpu().numpy())
+        start+=len(chunk)
+    return np.concatenate(scores),np.concatenate(masks)
+
+
+def predict(features,state,config,device):
+    return evidence(features,state,config,device)[0]

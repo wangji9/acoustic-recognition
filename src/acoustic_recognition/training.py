@@ -4,7 +4,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from .early_stopping import EarlyStopping
-from .models import crisp_ad, paired_canonical
+from .models import crisp_ad, flow_diffusion, paired_canonical
 from .models.dense_ae import DenseAE
 from .models.noise_reference import NoiseReferenceAE
 from .models import (condition_adapter, masked_band, normal_adapter, reference_bank, switching_tokens,
@@ -17,6 +17,8 @@ def fit_model(features, train, validation, config, device, on_epoch=lambda *_: N
               on_validate=lambda *_: None, on_train=lambda *_: None, domains=None, conditions=None, teacher=None):
     if config["model"] == "crisp_ad":
         return crisp_ad.fit(features,train,validation,domains,config,device,on_epoch,on_validate,on_train)
+    if config["model"] == "flow_diffusion":
+        return flow_diffusion.fit(features,train,validation,config,device,on_epoch,on_validate,on_train)
     if config["model"] == "paired_canonical":
         return paired_canonical.fit(features,train,validation,domains,config,device)
     if config["model"] in patch_learning.MODELS:

@@ -23,7 +23,7 @@ def report(root, directory):
     for name,trials in sorted(latest.items()):
         for seed,path in trials.items():
             for row in read_csv(path/"metrics.csv"):
-                fields=("machine","section","clips","auc_source","auc_target","pauc","selected_epoch","trained_epochs","stop_reason")
+                fields=("machine","section","clips","auc_source","auc_target","pauc","selected_epoch","trained_epochs","stop_reason","refined_fraction")
                 cells.append(dict(method=name,seed=seed,run=path.name,**{k:row.get(k,"") for k in fields}))
     save(directory/"metrics-per-machine-and-seed.csv",cells)
     before="P1-StereoSpectrum-transition_ar-Future"

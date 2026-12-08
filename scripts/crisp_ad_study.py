@@ -32,6 +32,11 @@ def variants():
     yield "R5-P1-CRISP-AD-AdaptationGap",dict(manifold,score_weights=[.2,.2,.2,.25,.15,0])
     yield "P3-CRISP-AD-AcousticConceptBottleneck",dict(manifold,concept_supervision=True,
           score_weights=[.2,.15,.2,.25,0,.2])
+    for name,weight in (("FlowNLL",[1,0,0]),("Denoising",[0,1,0]),("Discrepancy",[0,0,1])):
+        yield "P2-NA-BEATs-ConditionalFlowDiff-"+name,dict(COMMON,model="flow_diffusion",adapter_width=128,
+              epochs=110,score_weights=weight)
+    for policy in ("cheap","fixed","adaptive","full"):
+        yield "P4-CRISP-AD-EvidenceRouting-"+policy,dict(manifold,routing=policy,route_budget=.4)
 
 
 def fusion_specs():
@@ -51,7 +56,7 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report",type=Path)
     parser.add_argument("--workers",type=int,default=5)
-    parser.add_argument("--stage",choices=("context","pairing","structured","fusion"),required=True)
+    parser.add_argument("--stage",choices=("context","pairing","structured","generative","routing","fusion"),required=True)
     args=parser.parse_args()
     root=Path(os.environ["ACOUSTIC_RUN_ROOT"])/"dcase2026/dev"
     if args.stage=="fusion":
@@ -59,6 +64,7 @@ if __name__=="__main__":
         configs(args.report,[(s["name"],dict(model="fusion",**{k:v for k,v in s.items() if k!="name"})) for s in specs])
         fusions(root,specs)
     else:
-        prefixes={"context":("R0","R1","R2"),"pairing":("R3",),"structured":("R4","R5","P3")}[args.stage]
+        prefixes={"context":("R0","R1","R2"),"pairing":("R3",),"structured":("R4","R5","P3"),
+                  "generative":("P2",),"routing":("P4",)}[args.stage]
         fits(root,configs(args.report,[(n,c) for n,c in variants() if n.startswith(prefixes)]),args.workers)
     publish(root,args.report)

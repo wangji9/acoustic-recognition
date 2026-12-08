@@ -6,9 +6,10 @@ import os
 from pathlib import Path
 from statistics import mean, stdev
 
-from five_paradigm_study import fits
+from five_paradigm_study import fits, fusions
 from six_direction_study import SEEDS, completed
 from report_six_directions import save
+from report_dev_iterations import report as export_diagnostics
 
 
 def variants():
@@ -112,10 +113,19 @@ if __name__ == "__main__":
     stages.add_argument("--cyclic", action="store_true")
     stages.add_argument("--forecast-density", action="store_true")
     stages.add_argument("--canonical", action="store_true")
+    stages.add_argument("--cyclic-fusion", action="store_true")
     args = parser.parse_args()
     root = Path(os.environ["ACOUSTIC_RUN_ROOT"]) / "dcase2026/dev"
     candidates = (canonical_views() if args.canonical else forecast_density() if args.forecast_density else cyclic_models() if args.cyclic else patch_models() if args.patch
                   else transported() if args.transport else variants())
-    paths = configs(args.report, candidates)
-    fits(root, paths, args.workers)
+    if args.cyclic_fusion:
+        name="Fusion-NA-BEATs-CyclicStereo-Density"
+        spec=dict(members=["D5-final-cosine-15","E6-rdp4-k3-s75","Control-CyclicSpectrum-StereoLocalDensity"],
+                  normalization="iqr",weights=[2,1,1])
+        configs(args.report,[(name,dict(model="fusion",**spec))])
+        fusions(root,[dict(name=name,**spec)])
+    else:
+        paths = configs(args.report, candidates)
+        fits(root, paths, args.workers)
     save(args.report / "comparison.csv", report_rows(root, sorted(f.stem for f in (args.report / "configs").glob("*.toml"))))
+    export_diagnostics(root,args.report)

@@ -178,6 +178,14 @@ def dev_spectra(machine: Literal["ToyCar", "ToyCarEmu", "bearingEmu", "fan", "ge
     return FileResponse(dest/("case.json" if asset=="case" else asset+".png"))
 
 
+@app.get("/api/lab/dev-reports/{filename}")
+def dev_report(filename: Literal["comparison.csv","metrics-per-machine-and-seed.csv","forecast-error-audit.csv"]):
+    path=DEV_PARADIGMS/filename
+    if not path.is_file():
+        raise HTTPException(404)
+    return FileResponse(path,media_type="text/csv",filename=filename)
+
+
 @app.get("/api/lab/run")
 def lab_run(key: str):
     for meta, path in lab_items():

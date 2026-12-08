@@ -10,7 +10,8 @@ from lab_data import read_csv, read_json
 
 
 PREVIOUS = ["P1-BEATs-DualFuture-Base", "P2-BEATs-HistoryDiffusion-DDIM8", "P3-CLAP-TextNormal-Calibrated",
-            "P4-BEATs-UtilityPolicy-Queries4", "P5-BEATs-NoiseIntervention-Inv3"]
+            "P4-BEATs-UtilityPolicy-Queries4", "P5-BEATs-NoiseIntervention-Inv3",
+            "NA-BEATs-DomainContrastive-FrequencyKNN-Common35-equal"]
 SEEDS = (42, 13711, 2026)
 METRICS = ("auc_source", "auc_target", "pauc", "omega")
 

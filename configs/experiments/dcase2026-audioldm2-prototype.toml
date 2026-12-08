@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "audioldm2-prototype"
+model = "prototype"
+feature = "audioldm2"
+channels = "near"
+feature_batch_size = 22
+note = "AudioLDM2 VAE posterior mode before diffusion. Frozen near-channel features and normal-only prototype scoring."

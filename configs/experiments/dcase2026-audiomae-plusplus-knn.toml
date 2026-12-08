@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "audiomae-plusplus-knn"
+model = "knn"
+feature = "audiomae-plusplus"
+channels = "near"
+feature_batch_size = 18
+note = "AudioMAE++ tiny published encoder. Frozen near-channel features and normal-only knn scoring."

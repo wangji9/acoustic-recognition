@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "wav2vec2-knn"
+model = "knn"
+feature = "wav2vec2"
+channels = "near"
+feature_batch_size = 16
+note = "Fairseq wav2vec 2.0 base, converted author checkpoint. Frozen near-channel features and normal-only knn scoring."

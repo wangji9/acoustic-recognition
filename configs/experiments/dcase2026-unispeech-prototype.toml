@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "unispeech-prototype"
+model = "prototype"
+feature = "unispeech"
+channels = "near"
+feature_batch_size = 16
+note = "Microsoft UniSpeech-SAT Base speech encoder. Frozen near-channel features and normal-only prototype scoring."

@@ -1,15 +1,18 @@
 """Released DCASE-listed audio encoders with clip-level embedding output."""
 
 from functools import lru_cache
+from importlib import import_module
 import os
 from pathlib import Path
+import sys
 
 import torch
 from torch.nn import functional as F
 import torchaudio
 
 
-FEATURES = {"beats", "eat", "ced", "fisher", "encodec", "clap", "panns", "openbeats", "muq", "qwen-omni-audio"}
+FEATURES = {"beats", "eat", "ced", "fisher", "encodec", "clap", "panns", "openbeats", "muq",
+            "qwen-omni-audio", "m2d", "audiomae-plusplus", "audioldm", "audioldm2", "wav2vec2", "unispeech"}
 
 
 @lru_cache(maxsize=1)
@@ -52,6 +55,28 @@ def encoder(name, device):
     elif name == "muq":
         from muq import MuQ
         model = MuQ.from_pretrained(path)
+    elif name == "m2d":
+        upstream = root.parent.parent / "upstream" / "m2d" / "m2d-master"
+        sys.path.insert(0, str(upstream))
+        from m2d.runtime_audio import RuntimeM2D
+        model = RuntimeM2D(weight_file=str(path / "m2d_vit_base-80x608p16x16-221006-mr7_enconly" /
+                                           "checkpoint-300.pth"), encoder_only=True)
+    elif name == "audiomae-plusplus":
+        upstream = root.parent.parent / "upstream" / "audiomae-plusplus" / "audiomae-plusplus-official-main"
+        sys.path.insert(0, str(upstream))
+        from hear_api.runtime import RuntimeMAE
+        config = import_module("configs.maepp_tiny_200_16x4").get_config()
+        model = RuntimeMAE(config, str(path / "maepp_tiny_200_16x4"), precision="float16")
+        model.local_batch_size = 8
+    elif name in ("audioldm", "audioldm2"):
+        from diffusers import AutoencoderKL
+        model = AutoencoderKL.from_pretrained(path)
+        processor = torchaudio.transforms.MelSpectrogram(
+            sample_rate=16000, n_fft=1024, hop_length=160, n_mels=64, power=1,
+            norm="slaney", mel_scale="slaney",
+        ).to(device)
+    elif name in ("wav2vec2", "unispeech"):
+        model = AutoModel.from_pretrained(path)
     else:
         from safetensors.torch import load_file
         from transformers.models.qwen2_5_omni.modeling_qwen2_5_omni import Qwen2_5OmniAudioEncoder
@@ -97,6 +122,19 @@ def pooled(model, processor, wave, feature, device):
         return tokens.mean(dim=1)
     if feature == "muq":
         return model(wavs=resampler(24000, device)(wave)).last_hidden_state.mean(dim=1)
+    if feature in ("m2d", "audiomae-plusplus"):
+        return model.get_scene_embeddings(wave)
+    if feature in ("audioldm", "audioldm2"):
+        normalized = wave - wave.mean(dim=-1, keepdim=True)
+        normalized *= 0.5 / normalized.abs().amax(dim=-1, keepdim=True).clamp_min(1e-8)
+        mel = processor(normalized).clamp_min(1e-5).log()
+        mel = F.pad(mel[..., :1024], (0, max(0, 1024 - mel.shape[-1])))
+        latents = model.encode(mel.transpose(1, 2).unsqueeze(1)).latent_dist.mode()
+        return latents.mean(dim=2).flatten(1)
+    if feature in ("wav2vec2", "unispeech"):
+        centered = wave - wave.mean(dim=-1, keepdim=True)
+        normalized = centered / (centered.square().mean(dim=-1, keepdim=True) + 1e-7).sqrt()
+        return model(normalized).last_hidden_state.mean(dim=1)
 
     inputs = processor(list(wave.cpu().numpy()), sampling_rate=16000, padding="longest",
                        return_attention_mask=True, return_tensors="pt", device=str(device)).to(device)
@@ -110,7 +148,7 @@ def pooled(model, processor, wave, feature, device):
 
 def representation(wave, feature, device):
     model, processor = encoder(feature, device)
-    if feature in ("ced", "fisher", "clap") and wave.shape[-1] > 160000:
+    if feature in ("ced", "fisher", "clap", "audioldm", "audioldm2") and wave.shape[-1] > 160000:
         first = pooled(model, processor, wave[:, :160000], feature, device)
         last = pooled(model, processor, wave[:, -160000:], feature, device)
         result = (first + last) * 0.5

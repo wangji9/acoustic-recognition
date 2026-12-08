@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "m2d-prototype"
+model = "prototype"
+feature = "m2d"
+channels = "near"
+feature_batch_size = 18
+note = "M2D general-purpose encoder-only published release. Frozen near-channel features and normal-only prototype scoring."

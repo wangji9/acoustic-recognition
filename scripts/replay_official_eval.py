@@ -70,7 +70,8 @@ def available(dev,off,keys,require_same=True):
 
 def missing_features(config,cache):
     dependencies=filter(None,[config.get("feature"),config.get("paired_feature"),config.get("teacher_feature")])
-    return [name for name in dependencies if len(list((cache/name).glob("*.npy")))<10]
+    return [name for name in dependencies if any(not (cache/name/f"{machine}-00-{split}.npy").is_file()
+                                                  for machine in EVAL_MACHINES for split in ("train","test"))]
 
 
 def prime(feature,config,device):
@@ -87,8 +88,11 @@ def prime(feature,config,device):
             if dest.is_file():
                 continue
             print(f"{feature} | {section.key} | {part}",flush=True)
+            def progress(done,total):
+                if done and (done%160==0 or done==total):
+                    print(f"{feature} | {section.key} | {part} | {done}/{total}",flush=True)
             tensor=extract(getattr(section,part),feature,torch.device(device),
-                           min(16,config.get("feature_batch_size",16)))
+                           min(16,config.get("feature_batch_size",16)),progress)
             pending=dest.with_suffix(f".replay-{os.getpid()}.npy")
             np.save(pending,tensor)
             pending.replace(dest)

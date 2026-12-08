@@ -11,7 +11,18 @@ from .models.noise_reference import NoiseReferenceAE
 from .models import active_acoustic, operating_state, recording_density, semantic_state, state_paradigms
 
 
+from .models import intervention_metric, semantic_experts, sequential_bands, transition_density
+
+
 def score_clips(features, state, config, device):
+    if config["model"] in ("transition_ar", "transition_diffusion"):
+        return transition_density.predict(features, state, config, device)
+    if config["model"] == "semantic_experts":
+        return semantic_experts.predict(features, state, config, device)
+    if config["model"] == "sequential_bands":
+        return sequential_bands.predict(features, state, config, device)
+    if config["model"] == "intervention_metric":
+        return intervention_metric.predict(features, state, config, device)
     if config["model"] == "operating_state":
         return operating_state.predict(features, state, device)
     if config["model"] == "recording_density":

@@ -4,7 +4,8 @@ import torch
 from torch.nn import functional as F
 
 
-FEATURES = {"waveform_envelope", "spectral_profile", "envelope_modulation", "stereo_spectral", "coherent_trajectory"}
+FEATURES = {"waveform_envelope", "spectral_profile", "envelope_modulation", "stereo_spectral", "coherent_trajectory",
+            "stereo_periodograms"}
 
 
 def coherent_trajectory(wave):
@@ -35,6 +36,12 @@ def coherent_trajectory(wave):
 
 
 def representation(wave, feature):
+    if feature == "stereo_periodograms":
+        # Independent windows prevent a future frame from entering a past observation.
+        chunks = F.pad(wave, (0, -wave.shape[-1] % 16)).unflatten(-1, (16, -1))
+        frames = chunks.unfold(-1, 2048, 512)
+        power = torch.fft.rfft(frames * torch.hann_window(2048, device=wave.device)).abs().square().mean(-2)
+        return F.avg_pool1d(power.flatten(0, 2)[:, None, 1:], 4).reshape(*power.shape[:3], 256).clamp_min(1e-9).log()
     if feature == "coherent_trajectory":
         return coherent_trajectory(wave)
     if feature == "waveform_envelope":

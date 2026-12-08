@@ -9,10 +9,19 @@ from .models.noise_reference import NoiseReferenceAE
 from .models import (condition_adapter, masked_band, normal_adapter, reference_bank, switching_tokens,
                      temporal_bank, temporal_corruption, temporal_paradigms, temporal_tokens)
 from .models import active_acoustic, operating_state, recording_density, semantic_state, state_paradigms
+from .models import intervention_metric, semantic_experts, sequential_bands, transition_density
 
 
 def fit_model(features, train, validation, config, device, on_epoch=lambda *_: None,
               on_validate=lambda *_: None, on_train=lambda *_: None, domains=None, conditions=None):
+    if config["model"] in ("transition_ar", "transition_diffusion"):
+        return transition_density.fit(features, train, config, device)
+    if config["model"] == "semantic_experts":
+        return semantic_experts.fit(features, train, config, device)
+    if config["model"] == "sequential_bands":
+        return sequential_bands.fit(features, train, config, device)
+    if config["model"] == "intervention_metric":
+        return intervention_metric.fit(features, train, domains, config, device)
     if config["model"] == "operating_state":
         return operating_state.fit(features, train, conditions, config, device)
     if config["model"] == "recording_density":

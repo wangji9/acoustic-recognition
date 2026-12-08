@@ -1,0 +1,9 @@
+dataset = "dcase2026"
+experiment = "E3-beats-whiten-128"
+model = "local_knn"
+feature = "beats"
+channels = "near"
+components = 128
+whiten = true
+feature_batch_size = 16
+note = "E3: Fit PCA whitening on training normals before local-density kNN."

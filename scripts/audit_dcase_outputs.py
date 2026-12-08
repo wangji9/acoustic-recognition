@@ -22,17 +22,26 @@ def read_rows(path):
 def audit(run, benchmark, official, data_root, features_root):
     config = json.loads((run / "config.json").read_text())
     files = read_rows(run / "predictions.csv")
-    membership = read_rows(run / "split_manifest.csv")
-    cache = features_root / config["dataset"] / config["split"] / config["feature"]
+    fusion = config["model"] == "fusion"
+    membership = [] if fusion else read_rows(run / "split_manifest.csv")
+    if fusion:
+        identity = ("machine", "section", "file", "domain", "label")
+        items = {tuple(row[key] for key in identity) for row in files}
+        for member in config["members"]:
+            rows = read_rows(run.with_name(member) / "predictions.csv")
+            assert len(rows) == len(files) and {tuple(row[key] for key in identity) for row in rows} == items, run
+    else:
+        cache = features_root / config["dataset"] / config["split"] / config["feature"]
     all_metrics = []
     layouts = set()
     for section in benchmark:
         section_id = (section.machine, section.number)
         test_rows = [row for row in files if (row["machine"], row["section"]) == section_id]
         members = [row for row in membership if (row["machine"], row["section"]) == section_id]
-        expected = {path.relative_to(data_root).as_posix() for path in section.train}
-        assert len(members) == len(expected) and {row["file"] for row in members} == expected, (run, section_id)
-        assert {row["role"] for row in members} == {"train", "validation"}, (run, section_id)
+        if not fusion:
+            expected = {path.relative_to(data_root).as_posix() for path in section.train}
+            assert len(members) == len(expected) and {row["file"] for row in members} == expected, (run, section_id)
+            assert {row["role"] for row in members} == {"train", "validation"}, (run, section_id)
         assert [row["file"] for row in test_rows] == [path.name for path in section.test], (run, section_id)
         expected_classes = [official[section.machine, path.name] if config["split"] == "eval"
                             else filename_label(path.name) for path in section.test]
@@ -44,17 +53,18 @@ def audit(run, benchmark, official, data_root, features_root):
             select = (domain == domain_name) | (label == 1)
             all_metrics.append(roc_auc_score(label[select], scores[select]))
         all_metrics.append(roc_auc_score(label, scores, max_fpr=0.1))
-        for kind, paths in (("train", section.train), ("test", section.test)):
-            raw = np.load(cache / f"{section.key}-{kind}.npy", mmap_mode="r")
-            selected = select_channels(raw[:1], config["channels"])
-            assert raw.shape[0] == len(paths), (run, section_id, kind)
-            layouts.add((raw.shape[1:], selected.shape[1:]))
+        if not fusion:
+            for kind, paths in (("train", section.train), ("test", section.test)):
+                raw = np.load(cache / f"{section.key}-{kind}.npy", mmap_mode="r")
+                selected = select_channels(raw[:1], config["channels"])
+                assert raw.shape[0] == len(paths), (run, section_id, kind)
+                layouts.add((raw.shape[1:], selected.shape[1:]))
     assert len(files) == sum(len(section.test) for section in benchmark), run
     actual = float(hmean(all_metrics))
     published = json.loads((run / "summary.json").read_text())["omega"]
     assert abs(actual - published) < 1e-10, (run, actual, published)
     return {"split": config["split"], "run": run.name, "method": config["experiment"],
-            "seed": config["seed"], "frontend": config["feature"], "channel_view": config["channels"],
+            "seed": config["seed"], "frontend": config.get("feature", "fusion"), "channel_view": config.get("channels", ""),
             "cached_and_model_input_shapes": repr(sorted(layouts)), "test_clips": len(files),
             "omega_recomputed": actual}
 

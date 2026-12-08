@@ -1,0 +1,9 @@
+dataset = "dcase2026"
+experiment = "D4-segment-max"
+model = "local_knn"
+feature = "dcase2026_nabeats_seed0_time24"
+channels = "segments"
+density_strength = 0.5
+feature_batch_size = 18
+aggregation = "max"
+note = "Six contiguous time segments for the segment-scale score."

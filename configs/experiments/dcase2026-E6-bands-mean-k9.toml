@@ -1,0 +1,10 @@
+dataset = "dcase2026"
+experiment = "E6-bands-mean-k9"
+model = "local_knn"
+feature = "dcase2026_nabeats_seed0_grid"
+channels = "bands"
+k = 9
+feature_batch_size = 12
+aggregation = "mean"
+density_strength = 0
+note = "E6: Frequency-wise cosine kNN and time/score pooling control."

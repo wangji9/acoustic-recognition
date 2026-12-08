@@ -1,0 +1,8 @@
+dataset = "dcase2026"
+experiment = "E5-nabeats-knn-k15"
+model = "knn"
+feature = "dcase2026_nabeats_seed0"
+channels = "near"
+k = 15
+feature_batch_size = 16
+note = "E5: Paired NA-BEATs checkpoint and normal-only kNN."

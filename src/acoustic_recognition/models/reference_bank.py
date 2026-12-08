@@ -2,12 +2,14 @@
 
 import numpy as np
 import torch
+from scipy.special import logsumexp
 from sklearn.cluster import KMeans
 from sklearn.covariance import LedoitWolf
 from sklearn.decomposition import PCA
+from sklearn.mixture import GaussianMixture
 
 
-MODELS = {"prototype", "local_knn", "gaussian", "subspace"}
+MODELS = {"prototype", "local_knn", "gaussian", "subspace", "gmm"}
 
 
 def unit(rows):
@@ -36,9 +38,28 @@ def fit(features, train, domains, config):
             bank = {"source": unit(centroids), "target": vectors[~source]}
         elif method == "local_knn":
             neighbors = config["k"]
-            distances = angular(vectors, vectors)
-            np.fill_diagonal(distances, np.inf)
-            bank = {"reference": vectors, "radii": closest(distances, neighbors)}
+            bank = {}
+            if config.get("whiten"):
+                projector = PCA(n_components=min(config["components"], *vectors.shape), svd_solver="randomized",
+                                random_state=config["seed"]).fit(vectors)
+                scale = np.sqrt(np.maximum(projector.explained_variance_, projector.explained_variance_[0] * 0.01))
+                scale = scale.clip(min=1e-6)
+                bank.update(center=projector.mean_, axes=projector.components_, scale=scale)
+                vectors = unit((vectors - bank["center"]) @ bank["axes"].T / bank["scale"])
+            bank["reference"] = vectors
+            if config["density_strength"]:
+                distances = angular(vectors, vectors)
+                np.fill_diagonal(distances, np.inf)
+                bank["radii"] = closest(distances, neighbors)
+        elif method == "gmm":
+            projector = PCA(n_components=min(config["components"], len(vectors) - 1, vectors.shape[-1]),
+                            svd_solver="randomized", random_state=config["seed"]).fit(vectors)
+            scale = np.sqrt(projector.explained_variance_).clip(min=1e-4)
+            projected = projector.transform(vectors) / scale
+            mixture = GaussianMixture(n_components=config["mixtures"], covariance_type="diag", n_init=3,
+                                      max_iter=300, reg_covar=1e-4, random_state=config["seed"]).fit(projected)
+            bank = {"center": projector.mean_, "axes": projector.components_, "scale": scale,
+                    "means": mixture.means_, "variances": mixture.covariances_, "log_priors": np.log(mixture.weights_)}
         elif method == "gaussian":
             covariance = LedoitWolf().fit(vectors[source])
             proportion = len(vectors[~source]) / (len(vectors[~source]) + config["prior_strength"])
@@ -62,12 +83,22 @@ def score_view(vectors, bank, config):
         target = angular(vectors, bank["target"]).min(axis=1)
         return np.minimum(source, target)
     if method == "local_knn":
+        if "axes" in bank:
+            vectors = unit((vectors - bank["center"]) @ bank["axes"].T / bank["scale"])
         distance = angular(vectors, bank["reference"])
-        nearest = distance.argmin(axis=1)
         raw = closest(distance, config["k"])
+        if "radii" not in bank:
+            return raw
+        nearest = distance.argmin(axis=1)
         floor = max(float(np.median(bank["radii"])) * 0.25, 1e-6)
         radius = np.maximum(bank["radii"][nearest], floor)
         return raw / np.power(radius, config["density_strength"])
+    if method == "gmm":
+        projected = (vectors - bank["center"]) @ bank["axes"].T / bank["scale"]
+        residual = projected[:, None, :] - bank["means"]
+        energy = residual ** 2 / bank["variances"]
+        log_density = -0.5 * (energy + np.log(2 * np.pi * bank["variances"])).sum(axis=-1)
+        return -logsumexp(log_density + bank["log_priors"], axis=1)
     if method == "gaussian":
         residual = vectors[:, None, :] - bank["centers"]
         distances = np.einsum("ncd,de,nce->nc", residual, bank["precision"], residual, optimize=True)

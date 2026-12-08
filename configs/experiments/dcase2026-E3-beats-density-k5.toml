@@ -1,0 +1,8 @@
+dataset = "dcase2026"
+experiment = "E3-beats-density-k5"
+model = "local_knn"
+feature = "beats"
+channels = "near"
+k = 5
+feature_batch_size = 16
+note = "E3: Local density normalization with a fixed neighbor sweep."

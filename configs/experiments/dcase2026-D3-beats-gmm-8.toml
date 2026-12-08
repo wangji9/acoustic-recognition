@@ -1,0 +1,9 @@
+dataset = "dcase2026"
+experiment = "D3-beats-gmm-8"
+model = "gmm"
+feature = "beats"
+channels = "near"
+mixtures = 8
+components = 32
+feature_batch_size = 16
+note = "Normal BEATs features with PCA-whitened diagonal Gaussian mixtures."

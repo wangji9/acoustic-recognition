@@ -1,0 +1,6 @@
+dataset = "dcase2026"
+experiment = "E1-logmel-mahalanobis"
+model = "gaussian"
+feature = "logmel"
+channels = "near"
+note = "E1: Near Log-Mel and shrinkage Mahalanobis."

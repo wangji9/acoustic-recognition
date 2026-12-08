@@ -128,9 +128,13 @@ def select_channels(features, channels):
         return near
     if channels == "time_mean":
         return near.mean(axis=1, keepdims=True)
+    if channels == "segments":
+        return near.reshape(len(near), 6, 4, near.shape[-1]).mean(axis=2)
     far = features[:, 1]
     if channels == "stereo_tokens":
         return np.concatenate((near, near - far), axis=-1)
+    if channels == "concat":
+        return np.concatenate((near, far), axis=-1)
     if channels == "far":
         return far
     if channels == "difference":

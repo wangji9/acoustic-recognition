@@ -1,0 +1,8 @@
+dataset = "dcase2026"
+experiment = "E2-beats-knn-k15"
+model = "knn"
+feature = "beats"
+channels = "near"
+k = 15
+feature_batch_size = 16
+note = "E2: Frozen near-channel BEATs with a fixed kNN sweep."

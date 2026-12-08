@@ -23,13 +23,14 @@ def export(report):
     names = {split: [*plan["references"], *all_models, *(c["name"] for c in plan[f"{split}_fusions"])]
              for split in ("dev", "eval")}
     refinement = report / "refinement-frozen-eval.json"
+    extra = None
     if refinement.is_file():
         extra = json.loads(refinement.read_text())
         for split in names:
             names[split].extend(extra["models"])
             names[split].extend(c["name"] for c in extra[f"{split}_fusions"])
     root = Path(os.environ["ACOUSTIC_RUN_ROOT"]) / "dcase2026"
-    overview, per_machine, stopping, paths, optimization = [], [], [], [], []
+    overview, per_machine, stopping, paths, optimization, interventions = [], [], [], [], [], []
     for split, methods in names.items():
         trials = completed(root / split)
         for method in methods:
@@ -41,6 +42,15 @@ def export(report):
                 context = {"split": split, "method": method, "seed": seed, "run": path.name}
                 per_machine.extend({**context, **item} for item in machine_metrics(read_rows(path / "predictions.csv")))
                 stopping.extend({**context, **item} for item in trainings(path))
+                if method.startswith("P5") and (path / "history.csv").is_file():
+                    curves = read_rows(path / "history.csv")
+                    for machine in sorted({r["machine"] for r in curves}):
+                        curve = [r for r in curves if r["machine"] == machine]
+                        best = min(curve, key=lambda row: float(row["validation_loss"]))
+                        if "intervention_relative_shift" in best:
+                            interventions.append({**context, "machine": machine, "epoch": best["epoch"],
+                                                  "intervention_relative_shift": best["intervention_relative_shift"],
+                                                  "normal_state_variance": best["normal_state_variance"]})
             row = {"split": split, "method": method, "runs": len(rows)}
             for metric in METRICS:
                 values = [100 * item[metric] for item in rows]
@@ -51,12 +61,20 @@ def export(report):
             base = next(r for r in overview if r["split"] == split and r["method"] == models[0])
             selected = next(r for r in overview if r["split"] == split and r["method"] == plan["selected_model"][family])
             optimization.append({"split": split, "paradigm": family, "base": models[0], "selected_on_dev": selected["method"],
+                                 "round": 1,
                                  "base_omega": base["omega_mean_pct"], "selected_omega": selected["omega_mean_pct"],
                                  "delta_omega_pp": selected["omega_mean_pct"] - base["omega_mean_pct"]})
+            if extra:
+                revised = next(r for r in overview if r["split"] == split and r["method"] == extra["selected"][family])
+                optimization.append({"split": split, "paradigm": family, "base": models[0], "selected_on_dev": revised["method"],
+                                     "round": 2, "base_omega": base["omega_mean_pct"], "selected_omega": revised["omega_mean_pct"],
+                                     "delta_omega_pp": revised["omega_mean_pct"] - base["omega_mean_pct"]})
     save(report / "comparison.csv", overview)
     save(report / "metrics-per-machine-and-seed.csv", per_machine)
     save(report / "training-stopping.csv", stopping)
     save(report / "optimization.csv", optimization)
+    if interventions:
+        save(report / "intervention-diagnostics.csv", interventions)
     # Use identical machine and seed draws for both sides of each paired comparison.
     rng = np.random.default_rng(2026)
     save(report / "paired-deltas.csv", [paired_change(per_machine, name, split, rng, reference=REFERENCE)

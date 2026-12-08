@@ -162,6 +162,13 @@ def fit(features, train, validation, domains, config, device, on_epoch, on_valid
             value = model.loss(heldout, generator).item()
         row = {"epoch": epoch, "train_loss": total / len(train), "validation_loss": value,
                "learning_rate": optimizer.param_groups[0]["lr"]}
+        if config["model"] == "causal_disentangle":
+            with torch.no_grad():
+                original = model.factors(heldout)[0]
+                altered = model.factors(heldout[:, 2:])[0]
+                spread = original.flatten(0, 1).var(dim=0).mean().clamp_min(1e-6)
+                row["intervention_relative_shift"] = ((original - altered).square().mean() / spread).item()
+                row["normal_state_variance"] = spread.item()
         history.append(row)
         on_epoch(row)
         if value < best:

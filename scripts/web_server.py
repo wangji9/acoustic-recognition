@@ -235,7 +235,7 @@ def frequency_report(filename: Literal["comparison.csv", "metrics-per-machine-an
 
 @app.get("/api/lab/five/{filename}")
 def five_report(filename: Literal["comparison.csv", "metrics-per-machine-and-seed.csv", "training-stopping.csv",
-                                  "optimization.csv", "paired-deltas.csv", "input-output-audit.csv"]):
+                                  "optimization.csv", "paired-deltas.csv", "input-output-audit.csv", "intervention-diagnostics.csv"]):
     path = FIVE_REPORT / filename
     if not path.is_file():
         raise HTTPException(status_code=404)

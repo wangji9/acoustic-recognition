@@ -62,6 +62,7 @@
     const fallback=data.rows.find(r=>r.method==="Fusion-NA-BEATs-CyclicStereo-Density");
     if ([...diag.options].some(o=>o.value===choice)) diag.value=choice;
     else if(fallback)diag.value=fallback.run;
+    if (!choice && location.hash==="#diagnostics" && diag.value) showDiagnostics();
     const machine = selected?.machine || machines.reduce((a,b)=>row.cells[a].pauc<row.cells[b].pauc?a:b);
     const detail = get("iterDetail");
     detail.replaceChildren(node("strong", machine + " · " + row.method));

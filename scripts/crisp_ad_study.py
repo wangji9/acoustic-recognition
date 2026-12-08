@@ -77,6 +77,20 @@ def followup_fusions():
                weights=[6,3,3,1,1,1,1,2],normalization="iqr")
 
 
+def physical_controls():
+    d5="D5-final-cosine-15"
+    e6="E6-rdp4-k3-s75"
+    views="NA-BEATs-DomainBalanced-FrequencyKNN-Common35"
+    cyclic="Control-CyclicSpectrum-StereoLocalDensity"
+    harmonic="HarmonicTrajectory-Coherent-BottleneckAE"
+    for name,members,weights in (
+        ("R6-Control-BalancedBands-CyclicStereo",[d5,views,cyclic],[2,1,1]),
+        ("R6-Control-FrequencyConsensus-CyclicStereo",[d5,e6,views,cyclic],[4,1,1,2]),
+        ("R6-Control-CyclicStereo-HarmonicTrajectory",[d5,e6,cyclic,harmonic],[6,3,3,1]),
+    ):
+        yield dict(name=name,members=members,weights=weights,normalization="iqr")
+
+
 def publish(root,report):
     with (report/".crisp-report.lock").open("a") as lock:
         fcntl.flock(lock,fcntl.LOCK_EX)
@@ -90,11 +104,12 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report",type=Path)
     parser.add_argument("--workers",type=int,default=5)
-    parser.add_argument("--stage",choices=("context","pairing","structured","generative","routing","fusion","refinement","manifold","complements"),required=True)
+    parser.add_argument("--stage",choices=("context","pairing","structured","generative","routing","fusion","refinement","manifold","complements","controls"),required=True)
     args=parser.parse_args()
     root=Path(os.environ["ACOUSTIC_RUN_ROOT"])/"dcase2026/dev"
-    if args.stage in ("fusion","complements"):
-        specs=list(fusion_specs() if args.stage=="fusion" else followup_fusions())
+    if args.stage in ("fusion","complements","controls"):
+        generators={"fusion":fusion_specs,"complements":followup_fusions,"controls":physical_controls}
+        specs=list(generators[args.stage]())
         configs(args.report,[(s["name"],dict(model="fusion",**{k:v for k,v in s.items() if k!="name"})) for s in specs])
         fusions(root,specs)
     else:

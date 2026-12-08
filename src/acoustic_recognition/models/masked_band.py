@@ -4,6 +4,8 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
+from ..early_stopping import EarlyStopping
+
 
 class MaskedBand(nn.Module):
     def __init__(self, bands, dimensions, width):
@@ -38,6 +40,7 @@ def fit(features, train, validation, config, device, on_epoch, on_validate, on_t
     fit_data, holdout = data[train], data[validation]
     model = MaskedBand(features.shape[1], features.shape[2], config["adapter_width"]).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=config["learning_rate"])
+    stopping = EarlyStopping(config)
     scores, best = [], float("inf")
     state = {}
     for epoch in range(1, config["epochs"] + 1):
@@ -64,6 +67,8 @@ def fit(features, train, validation, config, device, on_epoch, on_validate, on_t
             best = heldout_loss
             state = {"best_epoch": epoch, "weights": {k: v.detach().to("cpu", copy=True)
                                                       for k, v in model.state_dict().items()}}
+        if stopping.reached(epoch, heldout_loss):
+            break
     return state, scores
 
 

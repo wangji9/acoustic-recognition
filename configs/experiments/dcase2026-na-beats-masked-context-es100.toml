@@ -1,0 +1,12 @@
+dataset = "dcase2026"
+experiment = "na-beats-masked-context-es100"
+model = "masked_band"
+feature = "dcase2026_nabeats_seed0_grid"
+channels = "bands_rdp4"
+epochs = 100
+early_stop_patience = 12
+early_stop_min_epochs = 25
+early_stop_relative_delta = 0.002
+feature_batch_size = 12
+batch_size = 128
+note = "Frequency-band masked token prediction with the extended training budget."

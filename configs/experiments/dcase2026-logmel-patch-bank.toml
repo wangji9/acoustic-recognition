@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "logmel-patch-bank"
+model = "temporal_bank"
+feature = "logmel_temporal"
+channels = "stereo_tokens"
+aggregation = "top_quarter"
+note = "Compare normalized log-Mel temporal patch retrieval against the Transformer."

@@ -29,7 +29,8 @@ DEFAULTS = {
     "reference": "none", "reference_weight": 0.25,
     "prototypes": 16, "components": 16, "prior_strength": 4,
     "density_strength": 0.5, "aggregation": "mean", "adapter_width": 96,
-    "context": "transformer", "position": True,
+    "context": "transformer", "position": True, "patch_context": 1,
+    "early_stop_patience": 0, "early_stop_min_epochs": 0, "early_stop_relative_delta": 0.0,
 }
 
 
@@ -91,6 +92,9 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
                                             total=config["epochs"], unit="epoch"),
                 domains=domains,
             )
+            if losses:
+                state["trained_epochs"] = len(losses)
+                state["stop_reason"] = "patience" if len(losses) < config["epochs"] else "epoch_limit"
             progress.emit("validate", **scope, current=0, total=len(val), unit="clip")
             normal_scores = score_clips(features[val], state, config, device)
             progress.emit("validation_scores", **scope, current=len(val), total=len(val), unit="clip",
@@ -106,7 +110,9 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
                                    "role": role, "file": section.train[index].relative_to(data_root).as_posix()}
                                   for index in indices)
             print(f"{section.key}: fit {len(train)} normal clips, {len(val)} validation clips", flush=True)
-            progress.emit("fitted", **scope, current=index, total=len(benchmark), unit="section")
+            progress.emit("fitted", **scope, current=index, total=len(benchmark), unit="section",
+                          trained_epochs=state.get("trained_epochs"), selected_epoch=state.get("best_epoch"),
+                          stop_reason=state.get("stop_reason"))
         write_csv(run / "split_manifest.csv", membership)
         if history:
             write_csv(run / "history.csv", history)
@@ -135,7 +141,8 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
         predictions.extend(section_rows)
         metrics = metrics_for_section(section_rows, "mimii_due" if dataset == "mimii_due" else "dcase")
         rows.append({"machine": section.machine, "section": section.number, "clips": len(section.test),
-                     "selected_epoch": state.get("best_epoch"), **metrics})
+                     "selected_epoch": state.get("best_epoch"), "trained_epochs": state.get("trained_epochs"),
+                     "stop_reason": state.get("stop_reason"), **metrics})
         progress.emit("evaluate", **scope, **metrics, current=index, total=len(benchmark), unit="section")
         print(f"{section.key}: scored {len(section.test)} clips", flush=True)
     write_csv(run / "predictions.csv", predictions)

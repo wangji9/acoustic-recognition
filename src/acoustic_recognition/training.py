@@ -3,9 +3,10 @@
 import torch
 from torch.utils.data import DataLoader
 
+from .early_stopping import EarlyStopping
 from .models.dense_ae import DenseAE
 from .models.noise_reference import NoiseReferenceAE
-from .models import condition_adapter, masked_band, reference_bank, temporal_tokens
+from .models import condition_adapter, masked_band, reference_bank, temporal_bank, temporal_tokens
 
 
 def fit_model(features, train, validation, config, device, on_epoch=lambda *_: None,
@@ -18,6 +19,8 @@ def fit_model(features, train, validation, config, device, on_epoch=lambda *_: N
     if config["model"] == "temporal_tokens":
         return temporal_tokens.fit(features, train, validation, config, device,
                                    on_epoch, on_validate, on_train)
+    if config["model"] == "temporal_bank":
+        return temporal_bank.fit(features, train, validation, domains, config, device)
     if config["model"] == "condition_adapter":
         return condition_adapter.fit(features, train, validation, domains, config, device,
                                      on_epoch, on_validate, on_train)
@@ -36,6 +39,7 @@ def fit_model(features, train, validation, config, device, on_epoch=lambda *_: N
     model = (NoiseReferenceAE(features.shape[-1], config["bottleneck"], config["reference"])
              if is_temporal else DenseAE(features.shape[1], config["bottleneck"])).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=config["learning_rate"])
+    stopping = EarlyStopping(config)
     train_tensor = torch.from_numpy(normalized[train]).to(device)
     validation_tensor = torch.from_numpy(normalized[validation]).to(device)
     generator = torch.Generator().manual_seed(config["seed"])
@@ -75,4 +79,6 @@ def fit_model(features, train, validation, config, device, on_epoch=lambda *_: N
             best_loss = val_loss
             state.update(best_epoch=epoch, weights={key: value.detach().to("cpu", copy=True)
                                                    for key, value in model.state_dict().items()})
+        if stopping.reached(epoch, val_loss):
+            break
     return state, history

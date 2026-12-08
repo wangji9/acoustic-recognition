@@ -1,0 +1,9 @@
+dataset = "dcase2026"
+experiment = "na-beats-patch-bank-level"
+model = "temporal_bank"
+feature = "dcase2026_nabeats_seed0_time24"
+channels = "near"
+feature_batch_size = 18
+aggregation = "top_quarter"
+patch_context = 0
+note = "Ablate the local change vector while retaining position-independent normal support."

@@ -1,0 +1,13 @@
+dataset = "dcase2026"
+experiment = "na-beats-token-no-position-es100"
+model = "temporal_tokens"
+feature = "dcase2026_nabeats_seed0_time24"
+channels = "near"
+epochs = 100
+early_stop_patience = 12
+early_stop_min_epochs = 25
+early_stop_relative_delta = 0.002
+aggregation = "top_quarter"
+feature_batch_size = 18
+position = false
+note = "Ablation of learned time positions with unchanged inputs and masks."

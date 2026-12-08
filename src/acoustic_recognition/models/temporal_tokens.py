@@ -4,6 +4,8 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
+from ..early_stopping import EarlyStopping
+
 
 class TemporalTokens(nn.Module):
     def __init__(self, tokens, dimensions, config):
@@ -56,6 +58,7 @@ def fit(features, train, validation, config, device, on_epoch, on_validate, on_t
     train_data, val_data = (data[train] - mean) / scale, (data[validation] - mean) / scale
     model = TemporalTokens(*data.shape[1:], config).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=config["learning_rate"])
+    stopping = EarlyStopping(config)
     history, best = [], float("inf")
     state = {"mean": mean.cpu(), "scale": scale.cpu()}
     for epoch in range(1, config["epochs"] + 1):
@@ -84,6 +87,8 @@ def fit(features, train, validation, config, device, on_epoch, on_validate, on_t
             position_scale = position_scale.clamp_min(position_scale.median() * 0.25 + 1e-8)
             state.update(best_epoch=epoch, error_scale=position_scale.cpu(),
                          weights={key: value.detach().to("cpu", copy=True) for key, value in model.state_dict().items()})
+        if stopping.reached(epoch, val_loss):
+            break
     return state, history
 
 

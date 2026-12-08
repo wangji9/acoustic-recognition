@@ -1,0 +1,8 @@
+dataset = "dcase2026"
+experiment = "na-beats-patch-bank"
+model = "temporal_bank"
+feature = "dcase2026_nabeats_seed0_time24"
+channels = "near"
+feature_batch_size = 18
+aggregation = "top_quarter"
+note = "Cosine kNN over normal time patches with local first difference and top-quarter pooling."

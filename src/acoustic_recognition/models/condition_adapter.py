@@ -5,6 +5,7 @@ from sklearn.cluster import KMeans
 from torch import nn
 from torch.nn import functional as F
 
+from ..early_stopping import EarlyStopping
 from . import reference_bank
 
 
@@ -32,6 +33,7 @@ def fit(features, train, validation, domains, config, device, on_epoch, on_valid
     model = ConditionAdapter(features.shape[-1], config["rank"]).to(device)
     head = nn.Linear(features.shape[-1], config["conditions"]).to(device)
     optimizer = torch.optim.AdamW([*model.parameters(), *head.parameters()], lr=config["learning_rate"])
+    stopping = EarlyStopping(config)
     history, best = [], float("inf")
     for epoch in range(1, config["epochs"] + 1):
         on_train(epoch)
@@ -59,6 +61,8 @@ def fit(features, train, validation, domains, config, device, on_epoch, on_valid
             best = score
             state = {"best_epoch": epoch, "weights": {k: v.detach().to("cpu", copy=True)
                                                       for k, v in model.state_dict().items()}}
+        if stopping.reached(epoch, score):
+            break
     model.load_state_dict(state["weights"])
     with torch.inference_mode():
         adapted = model(tensors).cpu().numpy()

@@ -19,6 +19,7 @@ from six_direction_study import SEEDS, completed
 
 def export(report):
     plan = json.loads((report / "frozen-eval.json").read_text())
+    plan["references"].extend(["clap-prototype", "BEATs-CausalTransformer-AR", "BEATs-Windows-Prototype"])
     all_models = [name for models in plan["models"].values() for name in models]
     names = {split: [*plan["references"], *all_models, *(c["name"] for c in plan[f"{split}_fusions"])]
              for split in ("dev", "eval")}
@@ -82,11 +83,39 @@ def export(report):
     return paths
 
 
+def semantic_evidence(report):
+    root = Path(os.environ["ACOUSTIC_FOUNDATION_ROOT"]) / "clap"
+    text = np.load(root / "semantic-prompts.npz")["embeddings"]
+    text /= np.linalg.norm(text, axis=-1, keepdims=True)
+    prompts = json.loads((root / "semantic-prompts.json").read_text())
+    files = []
+    run_root = Path(os.environ["ACOUSTIC_RUN_ROOT"]) / "dcase2026"
+    for split in ("dev", "eval"):
+        path = completed(run_root / split)["P3-CLAP-TextHypotheses-Base"][SEEDS[0]][0]
+        grouped = {}
+        for row in read_rows(path / "predictions.csv"):
+            grouped.setdefault((row["machine"], row["section"]), []).append(row)
+        for (machine, section), rows in grouped.items():
+            cache = Path(os.environ["ACOUSTIC_FEATURE_CACHE"]) / "dcase2026" / split / "clap"
+            audio = np.load(cache / f"{machine}-{section}-test.npy").reshape(len(rows), -1)
+            audio /= np.linalg.norm(audio, axis=-1, keepdims=True)
+            similarity = audio @ text.T
+            for row, values in zip(rows, similarity, strict=True):
+                normal, unusual = values[:4].argmax(), values[4:].argmax()
+                files.append({"split": split, "machine": machine, "file": row["file"],
+                              "normal_hypothesis": prompts["normal"][normal],
+                              "normal_similarity": float(values[normal]),
+                              "unusual_hypothesis": prompts["abnormal"][unusual],
+                              "unusual_similarity": float(values[unusual + 4])})
+    save(report / "semantic-evidence.csv", files)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
     args = parser.parse_args()
     paths = export(args.report)
+    semantic_evidence(args.report)
     subprocess.run([sys.executable, str(Path(__file__).with_name("audit_dcase_outputs.py")),
                     "--data", os.environ["ACOUSTIC_DATA_ROOT"], "--features", os.environ["ACOUSTIC_FEATURE_CACHE"],
                     "--output", str(args.report / "input-output-audit.csv"), *map(str, paths)], check=True)

@@ -227,8 +227,12 @@ def main():
         return
 
     if args.command == "run":
-        with args.config.open("rb") as stream:
-            config = {**DEFAULTS, **tomllib.load(stream)}
+        if args.config.suffix==".json":
+            overrides=json.loads(args.config.read_text(encoding="utf-8"))
+        else:
+            with args.config.open("rb") as stream:
+                overrides=tomllib.load(stream)
+        config={**DEFAULTS,**overrides}
         if args.seed is not None:
             config["seed"] = args.seed
         if args.split is not None:

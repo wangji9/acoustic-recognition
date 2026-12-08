@@ -36,6 +36,25 @@ def read_audio(path):
     return waveform.T
 
 
+def band_representations(tokens, encoder, rdp_only):
+    bands = 128 // encoder.patch_embedding.stride[1]
+    grid = tokens.reshape(len(tokens), -1, bands, tokens.shape[-1])
+    means = grid.mean(dim=1)
+    deviations = (grid - means[:, None]).norm(dim=-1)
+    relative = deviations / deviations.amax(dim=1, keepdim=True).clamp_min(1e-8)
+
+    def relative_pool(strength):
+        weights = (1 + relative) ** strength
+        weights = weights / weights.sum(dim=1, keepdim=True)
+        return (grid * weights.unsqueeze(-1)).sum(dim=1)
+
+    rdp4 = relative_pool(4)
+    if rdp_only:
+        return rdp4
+    bins = F.adaptive_avg_pool1d(grid.mean(dim=2).transpose(1, 2), 4).transpose(1, 2)
+    return torch.cat([tokens.mean(dim=1, keepdim=True), means, rdp4, relative_pool(8), bins], dim=1)
+
+
 @torch.inference_mode()
 def extract(paths, feature, device, batch_size, progress=lambda *_: None):
     mel = torchaudio.transforms.MelSpectrogram(
@@ -44,8 +63,9 @@ def extract(paths, feature, device, batch_size, progress=lambda *_: None):
     progress(0, len(paths))
     noise_aware = feature.startswith("dcase2026_na")
     frequency_grid = feature.endswith("_grid")
+    rdp_only = feature.endswith("_rdpbands")
     if noise_aware:
-        encoder = noise_aware_encoder(feature.removesuffix("_grid"), device)
+        encoder = noise_aware_encoder(feature.removesuffix("_grid").removesuffix("_rdpbands"), device)
     elif feature == "dasheng":
         encoder = dasheng_encoder(device)
     else:
@@ -62,21 +82,8 @@ def extract(paths, feature, device, batch_size, progress=lambda *_: None):
                     continue
                 if noise_aware:
                     tokens = encoder(wave[:, 0], wave[:, 1])
-                    if frequency_grid:
-                        bands = 128 // encoder.patch_embedding.stride[1]
-                        grid = tokens.reshape(clips_count, -1, bands, tokens.shape[-1])
-                        means = grid.mean(dim=1)
-                        deviations = (grid - means[:, None]).norm(dim=-1)
-                        relative = deviations / deviations.amax(dim=1, keepdim=True).clamp_min(1e-8)
-                        views = [tokens.mean(dim=1, keepdim=True), means]
-                        for strength in (4, 8):
-                            weights = (1 + relative) ** strength
-                            weights = weights / weights.sum(dim=1, keepdim=True)
-                            views.append((grid * weights.unsqueeze(-1)).sum(dim=1))
-                        # The four time bins support a separately scored short-event view.
-                        bins = F.adaptive_avg_pool1d(grid.mean(dim=2).transpose(1, 2), 4).transpose(1, 2)
-                        views.append(bins)
-                        embedding = torch.cat(views, dim=1)
+                    if frequency_grid or rdp_only:
+                        embedding = band_representations(tokens, encoder, rdp_only)
                     else:
                         embedding = tokens.mean(dim=1)
                     batches.append(embedding[:, None].cpu())

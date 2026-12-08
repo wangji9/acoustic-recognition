@@ -1,0 +1,6 @@
+dataset = "dcase2026"
+experiment = "na-beats-rdp4-teacher2"
+model = "prototype"
+feature = "dcase2026_nabeats_seed2_rdpbands"
+feature_batch_size = 12
+note = "Author-published NA-BEATs seed 2 with per-frequency prototypes and RDP gamma 4."

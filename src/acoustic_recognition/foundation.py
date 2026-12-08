@@ -1,9 +1,11 @@
 """Adapters for the published SSLAM and AudioMosaic encoder checkpoints."""
 
 from functools import lru_cache
+from importlib import import_module
 import os
 from pathlib import Path
 import sys
+from types import ModuleType
 
 import torch
 import torch.nn.functional as F
@@ -21,8 +23,11 @@ def encoder(model, device):
     root = os.getenv("ACOUSTIC_FOUNDATION_ROOT")
     path = Path(root) / model if root else Path(snapshot_download(REPOSITORIES[model]))
     if model == "sslam":
-        from transformers import AutoModel
-        return AutoModel.from_pretrained(path, trust_remote_code=True).eval().to(device)
+        package = ModuleType("_acoustic_sslam_checkpoint")
+        package.__path__ = [str(path)]
+        sys.modules[package.__name__] = package
+        module = import_module(f"{package.__name__}.modeling_eat")
+        return module.EATModel.from_pretrained(path).eval().to(device)
     sys.path.insert(0, str(path))
     from load_model import load_pretrained_encoder
     return load_pretrained_encoder(repo_dir=str(path), device=str(device))
@@ -44,7 +49,7 @@ def representation(wave, model, device):
         # The SSLAM release follows EAT's input normalization.
         tokens = network.extract_features((spec + 4.268) / (2 * 4.569))
     else:
-        tokens = network.forward_encoder((spec + 4.2677393) / 4.5689974)
+        tokens = network.forward_features((spec + 4.2677393) / 4.5689974)
     embedding = tokens[:, 1:].mean(dim=1)
     if long:
         leading, trailing = embedding.chunk(2, dim=0)

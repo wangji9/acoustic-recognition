@@ -122,5 +122,6 @@ if __name__=="__main__":
         prefixes={"context":("R0","R1","R2"),"pairing":("R3",),"structured":("R4","R5","P3"),
                   "generative":("P2",),"routing":("P4",),"refinement":("U1","U2","U3","U4","U5"),
                   "weighting":("U6",),"manifold":("P5-",)}[args.stage]
-        fits(root,configs(args.report,[(n,c) for n,c in variants() if n.startswith(prefixes)]),args.workers)
+        device="cpu" if args.stage=="manifold" else "cuda"
+        fits(root,configs(args.report,[(n,c) for n,c in variants() if n.startswith(prefixes)]),args.workers,device)
     publish(root,args.report)

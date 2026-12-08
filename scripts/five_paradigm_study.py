@@ -32,7 +32,7 @@ def configs(report):
     return groups, paths
 
 
-def fits(root, paths, workers):
+def fits(root, paths, workers, device="cuda"):
     trials = completed(root)
 
     def job(pair):
@@ -40,7 +40,7 @@ def fits(root, paths, workers):
         if seed in trials.get(name, {}):
             return
         subprocess.run([sys.executable, "-u", "-m", "acoustic_recognition.experiment", "run", str(paths[name]),
-                        "--split", root.name, "--seed", str(seed)], check=True)
+                        "--split", root.name, "--seed", str(seed), "--device", device], check=True)
 
     prime = ("P5-BEATs-StateEnvironment-Base", SEEDS[0])
     jobs = [(n, s) for n in paths for s in SEEDS if (n, s) != prime]

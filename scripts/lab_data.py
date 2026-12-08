@@ -216,7 +216,8 @@ def table_csv(table):
 def table_latex(table):
     columns = [*table["machines"], "Total"]
     newline = r" \\"
-    title = (f'{METRIC_NAMES[table["metric"]]} on {table["dataset"].upper()} {table["split"]} (\\%). '
+    metric_name = r"$\Omega$" if table["metric"] == "omega" else METRIC_NAMES[table["metric"]]
+    title = (f'{metric_name} on {table["dataset"].upper()} {table["split"]} (\\%). '
              r"Values are means with sample standard deviations where available. "
              r"${}^{\dagger}$ marks historical joint Dev and Eval training.")
     lines = ["% Requires booktabs from the AAAI Author Kit.", r"\begin{table*}[t]", r"\centering",
@@ -224,6 +225,10 @@ def table_latex(table):
              r"\begin{tabular}{lr" + "r" * len(columns) + "}", r"\toprule",
              "Method & Runs & " + " & ".join(columns) + newline, r"\midrule"]
     previous = None
+    best = {}
+    for candidate in (row for row in table["rows"] if row["protocol"] == "section"):
+        for column, cell in {**candidate["machines"], "Total": candidate["total"]}.items():
+            best[column] = max(best.get(column, 0), cell["mean"])
     for row in table["rows"]:
         if previous is not None and previous != row["protocol"]:
             lines.append(r"\midrule")
@@ -237,10 +242,12 @@ def table_latex(table):
             cell = cells.get(column)
             if cell is None:
                 values.append("--")
-            elif cell["std"] is None:
-                values.append(f'{cell["mean"]:.2f}')
             else:
-                values.append(r"\shortstack[r]{" + f'{cell["mean"]:.2f}' + r"\\"
+                estimate_text = f'{cell["mean"]:.2f}'
+                if row["protocol"] == "section" and cell["mean"] == best[column]:
+                    estimate_text = r"\textbf{" + estimate_text + "}"
+                values.append(estimate_text if cell["std"] is None else
+                              r"\shortstack[r]{" + estimate_text + r"\\"
                               + f'$\\pm {cell["std"]:.2f}$' + "}")
         lines.append(" & ".join([method, str(row["n"]), *values]) + newline)
     return "\n".join([*lines, r"\bottomrule", r"\end{tabular}", r"\end{table*}", ""])

@@ -8,7 +8,7 @@ from .models.noise_reference import NoiseReferenceAE
 
 
 def fit_model(features, train, validation, config, device, on_epoch=lambda *_: None,
-              on_validate=lambda *_: None):
+              on_validate=lambda *_: None, on_train=lambda *_: None):
     is_temporal = config["model"] == "temporal_ae"
     stats_axes = (0, 2) if is_temporal else 0
     normal = features[train]
@@ -31,6 +31,7 @@ def fit_model(features, train, validation, config, device, on_epoch=lambda *_: N
                         shuffle=True, generator=generator) if not is_temporal else None
     history, best_loss = [], float("inf")
     for epoch in range(1, config["epochs"] + 1):
+        on_train(epoch)
         model.train()
         train_loss = torch.zeros((), device=device)
         if is_temporal:

@@ -6,6 +6,7 @@
   color: var(--ink); background: var(--bg);
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; }
 a { color: var(--accent); text-decoration: none; }
 button, input, select { font: inherit; }

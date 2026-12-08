@@ -35,6 +35,7 @@ const time = value => value ? timeFormat.format(new Date(value)) : "";
 const pct = value => value == null ? "—" : (100 * value).toFixed(2);
 let runs = [], samples = [], selected = null, detail = null;
 let chartSeries = [];
+let featureTrace = false;
 let followActive = true;
 let followCurve = true;
 let runSamples = [], scoreDistribution = null, scoreRequest = "";
@@ -218,6 +219,11 @@ function lossView() {
   const run = detail?.run;
   chartSeries = detail?.curves[byId("curve").value] || [];
   const latest = chartSeries.at(-1);
+  featureTrace = false;
+  put("traceHeading", run?.model === "knn" ? "特征处理 / 正常验证" : "训练 / 验证损失");
+  put("tracePrimary", "训练损失");
+  put("traceSecondary", "验证损失");
+  byId("traceSecondary").hidden = false;
   byId("lossEmpty").hidden = Boolean(latest);
   byId("lossPlot").hidden = !latest;
   byId("lossLegend").hidden = !latest;
@@ -230,6 +236,18 @@ function lossView() {
       put("lossEmpty", "冻结编码器与 kNN 记录特征提取、正常验证和评估阶段。");
     } else {
       put("lossEmpty", "等待训练轮次写入。");
+    }
+    const latestFeatures = detail?.events.findLast(item => item.phase.endsWith("_features"));
+    if (run?.model === "knn" && latestFeatures) {
+      chartSeries = detail.events.filter(item => item.section_index === latestFeatures.section_index
+        && item.phase === latestFeatures.phase);
+      featureTrace = true;
+      byId("lossPlot").hidden = false;
+      byId("lossLegend").hidden = false;
+      byId("traceSecondary").hidden = true;
+      put("tracePrimary", latestFeatures.phase === "train_features" ? "已处理训练片段" : "已处理测试片段");
+      put("lossReadout", latestFeatures.machine + " · " + latestFeatures.current + " / " + latestFeatures.total);
+      seriesPlot(byId("lossPlot"), chartSeries, [{key: "current", color: "#087763"}], null, row => time(row.time));
     }
     return;
   }
@@ -439,8 +457,8 @@ byId("lossPlot").addEventListener("pointermove", event => {
   const width = event.currentTarget.getBoundingClientRect().width;
   const ratio = Math.max(0, Math.min(1, (event.offsetX - 45) / (width - 57)));
   const point = chartSeries[Math.round(ratio * (chartSeries.length - 1))];
-  if (point) put("lossReadout", "第 " + point.epoch + " 轮 · "
-    + point.train_loss.toPrecision(4) + " / " + point.validation_loss.toPrecision(4));
+  if (point) put("lossReadout", featureTrace ? time(point.time) + " · " + point.current + " / " + point.total
+    : "第 " + point.epoch + " 轮 · " + point.train_loss.toPrecision(4) + " / " + point.validation_loss.toPrecision(4));
 });
 window.addEventListener("resize", () => { lossView(); gpuView(); drawDistribution(); });
 async function poll() {

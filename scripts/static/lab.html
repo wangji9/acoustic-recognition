@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DCASE 声学实验台</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/lab-ui/lab.css?v=2">
-  <script src="/lab-ui/lab.js?v=2" defer></script>
+  <link rel="stylesheet" href="/lab-ui/lab.css?v=3">
+  <script src="/lab-ui/lab.js?v=3" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -48,10 +48,10 @@
         <div class="phase-strip" id="phaseStrip"></div>
         <div class="now"><span id="phaseLabel">等待实验数据</span><span id="phaseCount" class="muted"></span></div>
         <progress id="phaseProgress" max="100" value="0" aria-label="当前阶段进度"></progress>
-        <div class="curve-head"><h3>训练 / 验证损失</h3><select id="curve" aria-label="选择机型曲线"></select></div>
+        <div class="curve-head"><h3 id="traceHeading">训练 / 验证损失</h3><select id="curve" aria-label="选择机型曲线"></select></div>
         <div id="lossEmpty" class="empty" hidden></div>
         <canvas id="lossPlot" aria-label="训练与验证损失折线图"></canvas>
-        <div id="lossLegend" class="legend"><span>训练损失</span><span>验证损失</span><span id="lossReadout"></span></div>
+        <div id="lossLegend" class="legend"><span id="tracePrimary">训练损失</span><span id="traceSecondary">验证损失</span><span id="lossReadout"></span></div>
         <div id="runFiles" class="links"></div>
       </section>
       <aside class="right-rail">

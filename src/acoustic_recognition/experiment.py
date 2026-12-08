@@ -83,6 +83,8 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
                                           total=config["epochs"], unit="epoch"),
                 lambda epoch: progress.emit("validate", **scope, current=epoch,
                                             total=config["epochs"], unit="epoch"),
+                lambda epoch: progress.emit("train", **scope, current=epoch - 1,
+                                            total=config["epochs"], unit="epoch"),
             )
             if config["model"] == "knn":
                 progress.emit("validate", **scope, current=0, total=len(val), unit="clip")

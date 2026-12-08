@@ -14,7 +14,7 @@ import torchaudio
 FEATURES = {"beats", "eat", "ced", "fisher", "encodec", "clap", "panns", "openbeats", "muq",
             "qwen-omni-audio", "m2d", "audiomae-plusplus", "audioldm", "audioldm2", "tangoflux",
             "wav2vec2", "unispeech"}
-TOKEN_FEATURES = {"beats_segments", "eat_segments", "m2d_segments", "fisher_segments", "clap_time"}
+TOKEN_FEATURES = {"beats_segments", "beats_intervention_segments", "eat_segments", "m2d_segments", "fisher_segments", "clap_time"}
 
 
 @lru_cache(maxsize=1)
@@ -184,6 +184,16 @@ def beats_layers(wave, device):
 
 
 def clip_tokens(wave, feature, device):
+    if feature == "beats_intervention_segments":
+        generator = torch.Generator(device=device).manual_seed(712)
+        noise = torch.randn((len(wave), 1, wave.shape[-1]), generator=generator, device=device)
+        noise = F.avg_pool1d(noise, 31, 1, 15)
+        noise = noise / noise.square().mean(dim=-1, keepdim=True).sqrt().clamp_min(1e-8)
+        level = wave[:, :1].square().mean(dim=-1, keepdim=True).sqrt()
+        gains = wave.new_tensor([0.2, 0.4])[None, :, None]
+        perturbed = wave + gains * noise * level
+        return torch.cat((clip_tokens(wave, "beats_segments", device),
+                          clip_tokens(perturbed, "beats_segments", device)), dim=1)
     if feature == "clap_time":
         model, processor = encoder("clap", device)
         start = max(0, (wave.shape[-1] - 160000) // 2)

@@ -1,0 +1,128 @@
+[shared]
+dataset = "dcase2026"
+feature = "beats_segments"
+channels = "paired"
+epochs = 240
+early_stop_patience = 28
+early_stop_min_epochs = 40
+early_stop_relative_delta = 0.002
+batch_size = 96
+adapter_width = 96
+state_dimensions = 64
+learning_rate = 0.001
+
+[[models]]
+experiment = "P1-BEATs-DualFuture-Base"
+model = "state_predictive"
+family = "P1"
+strategy = "base"
+horizons = 1
+
+[[models]]
+experiment = "P1-BEATs-DualFuture-H2"
+model = "state_predictive"
+family = "P1"
+strategy = "multiscale"
+horizons = 2
+
+[[models]]
+experiment = "P1-BEATs-DualFuture-H3"
+model = "state_predictive"
+family = "P1"
+strategy = "multiscale"
+horizons = 3
+
+[[models]]
+experiment = "P2-BEATs-HistoryDiffusion-Base"
+model = "conditional_diffusion"
+family = "P2"
+strategy = "base"
+
+[[models]]
+experiment = "P2-BEATs-HistoryDiffusion-DDIM8"
+model = "conditional_diffusion"
+family = "P2"
+strategy = "generate"
+
+[[models]]
+experiment = "P2-BEATs-HistoryDiffusion-Uncertainty"
+model = "conditional_diffusion"
+family = "P2"
+strategy = "uncertainty"
+
+[[models]]
+experiment = "P3-CLAP-TextHypotheses-Base"
+model = "semantic_state"
+family = "P3"
+feature = "clap"
+channels = "near"
+epochs = 0
+strategy = "zero"
+
+[[models]]
+experiment = "P3-CLAP-TextNormal-Calibrated"
+model = "semantic_state"
+family = "P3"
+feature = "clap"
+channels = "near"
+epochs = 0
+strategy = "calibrated"
+semantic_weight = 0.002
+
+[[models]]
+experiment = "P3-CLAP-SemanticTeacher-Student"
+model = "semantic_state"
+family = "P3"
+feature = "clap"
+channels = "near"
+strategy = "student"
+semantic_weight = 0.002
+
+[[models]]
+experiment = "P4-BEATs-ActiveQueries-Base4"
+model = "active_acoustic"
+family = "P4"
+epochs = 0
+strategy = "uniform"
+query_budget = 4
+
+[[models]]
+experiment = "P4-BEATs-UtilityPolicy-Queries4"
+model = "active_acoustic"
+family = "P4"
+epochs = 0
+strategy = "utility"
+query_budget = 4
+far_utility = 0.5
+
+[[models]]
+experiment = "P4-BEATs-UtilityPolicy-Queries8"
+model = "active_acoustic"
+family = "P4"
+epochs = 0
+strategy = "utility"
+query_budget = 8
+far_utility = 0.5
+
+[[models]]
+experiment = "P5-BEATs-StateEnvironment-Base"
+model = "causal_disentangle"
+family = "P5"
+feature = "beats_intervention_segments"
+strategy = "base"
+
+[[models]]
+experiment = "P5-BEATs-NoiseIntervention-Inv1"
+model = "causal_disentangle"
+family = "P5"
+feature = "beats_intervention_segments"
+strategy = "intervention"
+invariance_weight = 1.0
+
+[[models]]
+experiment = "P5-BEATs-NoiseIntervention-Inv3"
+model = "causal_disentangle"
+family = "P5"
+feature = "beats_intervention_segments"
+strategy = "intervention"
+invariance_weight = 3.0

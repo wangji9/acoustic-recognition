@@ -8,10 +8,17 @@ from .models.dense_ae import DenseAE
 from .models.noise_reference import NoiseReferenceAE
 from .models import (condition_adapter, masked_band, normal_adapter, reference_bank, switching_tokens,
                      temporal_bank, temporal_corruption, temporal_paradigms, temporal_tokens)
+from .models import active_acoustic, semantic_state, state_paradigms
 
 
 def fit_model(features, train, validation, config, device, on_epoch=lambda *_: None,
               on_validate=lambda *_: None, on_train=lambda *_: None, domains=None):
+    if config["model"] in state_paradigms.MODELS:
+        return state_paradigms.fit(features, train, validation, domains, config, device, on_epoch, on_validate, on_train)
+    if config["model"] == "semantic_state":
+        return semantic_state.fit(features, train, validation, domains, config, device, on_epoch, on_validate, on_train)
+    if config["model"] == "active_acoustic":
+        return active_acoustic.fit(features, train, validation, config, device)
     if config["model"] in reference_bank.MODELS:
         return reference_bank.fit(features, train, domains, config, validation)
     if config["model"] == "masked_band":

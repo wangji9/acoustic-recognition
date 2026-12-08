@@ -250,6 +250,11 @@ def start_time(meta, path):
 def technology_paradigm(meta):
     name = meta["experiment"].casefold()
     model = meta.get("model")
+    categories = {"state_predictive": "预测式自监督", "conditional_diffusion": "历史条件扩散",
+                  "semantic_state": "音频语言语义", "active_acoustic": "主动声学感知",
+                  "causal_disentangle": "环境干预与因果解耦"}
+    if model in categories:
+        return categories[model]
     if model == "fusion":
         return "多尺度与分数融合"
     if model == "token_diffusion" or "diffusion" in name:

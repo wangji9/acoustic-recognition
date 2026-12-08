@@ -76,7 +76,8 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
             state, losses = fit_model(features, train, val, config, device)
             if keep_checkpoints:
                 torch.save(state, checkpoints / f"{section.key}.pt")
-            fitted[section.key] = state
+            if stage == "train-test":
+                fitted[section.key] = state
             history.extend({"machine": section.machine, "section": section.number, **row} for row in losses)
             for role, indices in (("train", train), ("validation", val)):
                 membership.extend({"machine": section.machine, "section": section.number,

@@ -1,0 +1,14 @@
+dataset = "dcase2026"
+experiment = "D2-noise-gate-28"
+model = "normal_adapter"
+feature = "beats_layers"
+channels = "beats_pair"
+epochs = 140
+early_stop_patience = 16
+early_stop_min_epochs = 30
+early_stop_relative_delta = 0.002
+batch_size = 96
+feature_batch_size = 10
+adaptation = "gate"
+augmentation_strength = 0.28
+note = "Learn a far-conditioned gate from synthetic normal feature mixtures."

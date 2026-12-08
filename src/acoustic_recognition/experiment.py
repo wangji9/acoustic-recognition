@@ -70,7 +70,7 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
     if stage in ("train", "train-test"):
         if keep_checkpoints:
             checkpoints.mkdir()
-        history, membership = [], []
+        history, membership, validation_scores = [], [], []
         for index, section in enumerate(benchmark, 1):
             scope = {"machine": section.machine, "section": section.number,
                      "section_index": index, "section_total": len(benchmark)}
@@ -97,6 +97,9 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
                 state["stop_reason"] = "patience" if len(losses) < config["epochs"] else "epoch_limit"
             progress.emit("validate", **scope, current=0, total=len(val), unit="clip")
             normal_scores = score_clips(features[val], state, config, device)
+            validation_scores.extend({"machine": section.machine, "section": section.number,
+                                      "file": section.train[i].name, "domain": domains[i], "score": float(score)}
+                                     for i, score in zip(val, normal_scores, strict=True))
             progress.emit("validation_scores", **scope, current=len(val), total=len(val), unit="clip",
                           normal_score_mean=float(normal_scores.mean()),
                           normal_score_p95=float(np.quantile(normal_scores, 0.95)))
@@ -114,6 +117,7 @@ def execute(config, run, data_root, cache_root, project, device, stage, keep_che
                           trained_epochs=state.get("trained_epochs"), selected_epoch=state.get("best_epoch"),
                           stop_reason=state.get("stop_reason"))
         write_csv(run / "split_manifest.csv", membership)
+        write_csv(run / "validation_scores.csv", validation_scores)
         if history:
             write_csv(run / "history.csv", history)
     if stage == "train":

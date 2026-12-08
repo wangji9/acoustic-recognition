@@ -1,0 +1,8 @@
+dataset = "dcase2026"
+experiment = "E4-add-k9"
+model = "knn"
+feature = "beats_layers"
+channels = "beats_add"
+k = 9
+feature_batch_size = 10
+note = "E4: Fuse near and far frozen BEATs views before normal kNN."

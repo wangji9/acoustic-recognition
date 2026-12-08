@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "D2-wiener"
+model = "knn"
+feature = "beats_enhanced"
+channels = "wiener"
+feature_batch_size = 6
+note = "Compare two-microphone signal processing under matched frozen BEATs and kNN."

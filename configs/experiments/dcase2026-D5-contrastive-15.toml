@@ -1,0 +1,15 @@
+dataset = "dcase2026"
+experiment = "D5-contrastive-15"
+model = "normal_adapter"
+feature = "dcase2026_nabeats_seed0_grid"
+channels = "bands_rdp4"
+epochs = 140
+early_stop_patience = 16
+early_stop_min_epochs = 30
+early_stop_relative_delta = 0.002
+batch_size = 96
+feature_batch_size = 12
+adaptation = "contrastive"
+augmentation_strength = 0.18
+domain_weight = 0.15
+note = "Normal-pair contrastive learning with a source-target alignment strength sweep."

@@ -11,7 +11,7 @@ import torch
 import torch.nn.functional as F
 import torchaudio
 from scipy.signal import resample_poly
-from . import acoustic_views, public_encoders
+from . import acoustic_views, noise_frontends, public_encoders
 from .foundation import REPOSITORIES, representation
 
 
@@ -83,6 +83,15 @@ def extract(paths, feature, device, batch_size, progress=lambda *_: None):
                 if feature in acoustic_views.FEATURES:
                     batches.append(acoustic_views.representation(wave, feature).cpu())
                     continue
+                if feature == "beats_layers":
+                    views = public_encoders.beats_layers(wave.flatten(0, 1), device)
+                    batches.append(views.unflatten(0, (clips_count, channels)).cpu())
+                    continue
+                if feature == "beats_enhanced":
+                    signals = noise_frontends.enhanced_waveforms(wave)
+                    views = public_encoders.representation(signals.flatten(0, 1), "beats", device)
+                    batches.append(views.squeeze(1).unflatten(0, signals.shape[:2]).unsqueeze(1).cpu())
+                    continue
                 if feature in public_encoders.FEATURES:
                     batches.append(public_encoders.representation(wave[:, 0], feature, device).cpu())
                     continue
@@ -130,7 +139,22 @@ def select_channels(features, channels):
         return near.mean(axis=1, keepdims=True)
     if channels == "segments":
         return near.reshape(len(near), 6, 4, near.shape[-1]).mean(axis=2)
+    if channels == "beats_mid":
+        return near[:, 2:3]
+    if channels == "beats_stats":
+        return near[:, :2].reshape(len(near), 1, -1)
+    if channels == "beats_multilayer":
+        return np.concatenate((near[:, :1], near[:, 2:3]), axis=-1)
+    if channels in ("spectral_subtraction", "wiener", "beamforming"):
+        index = ("spectral_subtraction", "wiener", "beamforming").index(channels)
+        return near[:, index:index + 1]
     far = features[:, 1]
+    if channels == "beats_concat":
+        return np.concatenate((near[:, :1], far[:, :1]), axis=-1)
+    if channels == "beats_add":
+        return (near[:, :1] + far[:, :1]) * 0.5
+    if channels == "beats_pair":
+        return features[:, :, 0]
     if channels == "stereo_tokens":
         return np.concatenate((near, near - far), axis=-1)
     if channels == "concat":

@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "D1-beats-mid"
+model = "knn"
+feature = "beats_layers"
+channels = "beats_mid"
+feature_batch_size = 10
+note = "Compare mid-layer, last-layer statistics and multi-layer BEATs pooling at fixed k."

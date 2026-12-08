@@ -164,3 +164,19 @@ def representation(wave, feature, device):
     else:
         result = pooled(model, processor, wave, feature, device)
     return result.float().unsqueeze(1)
+
+
+def beats_layers(wave, device):
+    model, _ = encoder("beats", device)
+    layers = model.backbone.encoder.layers
+    middle = []
+
+    def capture(_layer, _inputs, output):
+        middle.append(output[0].mean(dim=0))
+
+    hook = layers[(len(layers) - 1) // 2].register_forward_hook(capture)
+    try:
+        last = model(wave)
+    finally:
+        hook.remove()
+    return torch.stack((last.mean(dim=1), last.std(dim=1, correction=0), middle[0]), dim=1)

@@ -4,10 +4,39 @@ import torch
 from torch.nn import functional as F
 
 
-FEATURES = {"waveform_envelope", "spectral_profile", "envelope_modulation", "stereo_spectral"}
+FEATURES = {"waveform_envelope", "spectral_profile", "envelope_modulation", "stereo_spectral", "coherent_trajectory"}
+
+
+def coherent_trajectory(wave):
+    """Describe successive clip windows with gated stereo spectra and harmonic prominence."""
+    count, size, hop = 12, 2048, 512
+    windows = F.pad(wave, (0, -wave.shape[-1] % count)).unflatten(-1, (count, -1))
+    frames = windows.unfold(-1, size, hop)
+    spec = torch.fft.rfft(frames * torch.hann_window(size, device=wave.device))
+    power = spec.abs().square()
+    near, far = power.unbind(dim=1)
+    level_near, level_far = near.mean(dim=-2), far.mean(dim=-2)
+    cross = (spec[:, 0] * spec[:, 1].conj()).mean(dim=-2)
+    coherence = (cross.abs().square() / (level_near * level_far).clamp_min(1e-10)).clamp(0, 1)
+    far_share = level_far / (level_near + level_far).clamp_min(1e-10)
+    attenuation = 1 - 0.7 * coherence * far_share
+    levels = torch.stack((attenuation * level_near, level_far, level_near), dim=1)
+    peak_near, peak_far = near.amax(dim=-2), far.amax(dim=-2)
+    crest = torch.stack((peak_near, peak_far, peak_near), dim=1)
+    crest = crest / torch.stack((level_near, level_far, level_near), dim=1).clamp_min(1e-10)
+    log_level = levels.clamp_min(1e-9).log().flatten(0, 2)
+    broadened = F.avg_pool1d(log_level[:, None], 11, 1, 5, count_include_pad=False).squeeze(1)
+    prominence = (log_level - broadened).clamp_min(0)
+    relative_level = log_level - log_level.mean(dim=-1, keepdim=True)
+    envelope = F.adaptive_avg_pool1d(relative_level[:, None], 32).squeeze(1)
+    harmonics = F.adaptive_avg_pool1d(prominence[:, None, 1:129], 32).squeeze(1)
+    transients = F.adaptive_avg_pool1d(crest.clamp_min(1).log().flatten(0, 2)[:, None], 16).squeeze(1)
+    return torch.cat((envelope, harmonics, transients), dim=-1).reshape(len(wave), 3, count, -1)
 
 
 def representation(wave, feature):
+    if feature == "coherent_trajectory":
+        return coherent_trajectory(wave)
     if feature == "waveform_envelope":
         frames = wave.unfold(-1, 640, 320)
         rms = frames.square().mean(dim=-1).clamp_min(1e-12).sqrt()

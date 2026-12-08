@@ -32,11 +32,11 @@ def validation_stats(path):
 
 
 def validation_scores(path):
-    scores = defaultdict(list)
+    scores = defaultdict(dict)
     with path.open(encoding="utf-8", newline="") as stream:
         for row in csv.DictReader(stream):
-            scores[row["machine"], row["section"]].append(float(row["score"]))
-    return {section: np.asarray(values) for section, values in scores.items()}
+            scores[row["machine"], row["section"]][row["file"]] = float(row["score"])
+    return scores
 
 
 def latest(root, name, seed, require_validation=False):
@@ -48,7 +48,7 @@ def latest(root, name, seed, require_validation=False):
     raise FileNotFoundError(f"No completed inputs for {name}, seed {seed}, under {root}")
 
 
-def fuse(run, members, method, progress, normalization="p95", fixed_weights=None):
+def fuse(run, members, method, progress, normalization="p95", fixed_weights=None, influence=1.0):
     tables = [read_predictions(path / "predictions.csv") for path in members]
     if any(table.keys() != tables[0].keys() for table in tables[1:]):
         raise ValueError("Fusion members scored different recordings")
@@ -69,11 +69,24 @@ def fuse(run, members, method, progress, normalization="p95", fixed_weights=None
             normalized = raw / p95[:, None]
             scales = list(zip(np.zeros(len(p95)), p95, strict=True))
         else:
-            calibrated = [calibrate(branch, bank[machine, section], normalization)
-                          for branch, bank in zip(raw, references, strict=True)]
+            files = [bank[machine, section] for bank in references]
+            if method in ("bounded", "positive") and any(bank.keys() != files[0].keys() for bank in files[1:]):
+                raise ValueError("Bounded fusion requires the same normal-validation clips in each branch")
+            anchors = [np.array([bank[key] for key in sorted(bank)]) for bank in files]
+            calibrated = [calibrate(branch, bank, normalization) for branch, bank in zip(raw, anchors, strict=True)]
             normalized = np.stack([values for values, _, _ in calibrated])
             scales = [(center, scale) for _, center, scale in calibrated]
-        scores = weights @ normalized
+        caps = np.zeros(len(members))
+        if method in ("bounded", "positive"):
+            validation = np.stack([calibrate(bank, bank, normalization)[0] for bank in anchors])
+            gaps = validation[1:] - validation[0]
+            caps[1:] = np.maximum(np.quantile(np.abs(gaps), 0.8, axis=1) * influence, 1e-8)
+            differences = normalized[1:] - normalized[0]
+            if method == "positive":
+                differences = np.maximum(differences, 0)
+            scores = normalized[0] + weights[1:] @ (caps[1:, None] * np.tanh(differences / caps[1:, None]))
+        else:
+            scores = weights @ normalized
         rows = [{**tables[0][key], "label": int(tables[0][key]["label"]), "score": float(score)}
                 for key, score in zip(keys, scores, strict=True)]
         predictions.extend(rows)
@@ -82,9 +95,9 @@ def fuse(run, members, method, progress, normalization="p95", fixed_weights=None
         parameters.extend({"machine": machine, "section": section, "member": path.name,
                            "validation_mean": float(avg), "validation_p95": float(quantile),
                            "normalization": normalization, "center": float(center), "scale": float(scale),
-                           "weight": float(weight)}
-                          for path, (avg, quantile), (center, scale), weight
-                          in zip(members, normal, scales, weights, strict=True))
+                           "weight": float(weight), "influence_cap": float(cap)}
+                          for path, (avg, quantile), (center, scale), weight, cap
+                          in zip(members, normal, scales, weights, caps, strict=True))
         progress.emit("evaluate", machine=machine, section=section, current=index,
                       total=len(sections), unit="section", **measured)
     write_csv(run / "predictions.csv", predictions)
@@ -94,26 +107,17 @@ def fuse(run, members, method, progress, normalization="p95", fixed_weights=None
                                       **summarize(metrics)})
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("name")
-    parser.add_argument("members", nargs="+")
-    parser.add_argument("--split", required=True, choices=("dev", "eval"))
-    parser.add_argument("--seed", required=True, type=int)
-    parser.add_argument("--method", choices=("equal", "relative_spread"), default="equal")
-    parser.add_argument("--normalization", choices=("p95", "zscore", "iqr", "quantile"), default="p95")
-    parser.add_argument("--weights", nargs="+", type=float)
-    args = parser.parse_args()
-    if args.weights and (len(args.weights) != len(args.members) or not all(weight > 0 for weight in args.weights)):
-        parser.error("Provide one positive weight per member")
-    root = Path(os.getenv("ACOUSTIC_RUN_ROOT", "artifacts/research/runs")) / "dcase2026" / args.split
-    members = [latest(root, name, args.seed, require_validation=args.normalization != "p95") for name in args.members]
+def run_fusion(name, members, split, seed, *, method="equal", normalization="p95", weights=None, influence=1.0):
+    if method in ("bounded", "positive") and normalization == "p95":
+        raise ValueError("Bounded influence requires raw normal-validation scores")
+    root = Path(os.getenv("ACOUSTIC_RUN_ROOT", "artifacts/research/runs")) / "dcase2026" / split
+    members = [latest(root, member, seed, require_validation=normalization != "p95") for member in members]
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    run = root / f"{stamp}_{args.name}_s{args.seed}"
+    run = root / f"{stamp}_{name}_s{seed}"
     run.mkdir()
-    info = {"dataset": "dcase2026", "split": args.split, "experiment": args.name, "seed": args.seed,
-            "model": "fusion", "method": args.method, "normalization": args.normalization,
-            "weights": args.weights, "id": run.name, "pid": os.getpid(),
+    info = {"dataset": "dcase2026", "split": split, "experiment": name, "seed": seed,
+            "model": "fusion", "method": method, "normalization": normalization,
+            "weights": weights, "influence": influence, "id": run.name, "pid": os.getpid(),
             "status": "running", "epochs": 0, "members": [member.name for member in members],
             "note": "Per-machine normal-validation calibration followed by clip-wise score fusion."}
     write_json(run / "config.json", info)
@@ -122,13 +126,31 @@ def main():
     progress.emit("started")
     print(f"Run: {run}", flush=True)
     try:
-        fuse(run, members, args.method, progress, args.normalization, args.weights)
+        fuse(run, members, method, progress, normalization, weights, influence)
     except (Exception, KeyboardInterrupt) as exc:
         progress.emit("failed", error=str(exc))
         write_json(run / "run.json", {**info, "status": "failed", "error": str(exc)})
         raise
     progress.emit("complete")
     write_json(run / "run.json", {**info, "status": "complete"})
+    return run
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("name")
+    parser.add_argument("members", nargs="+")
+    parser.add_argument("--split", required=True, choices=("dev", "eval"))
+    parser.add_argument("--seed", required=True, type=int)
+    parser.add_argument("--method", choices=("equal", "relative_spread", "bounded", "positive"), default="equal")
+    parser.add_argument("--normalization", choices=("p95", "zscore", "iqr", "quantile"), default="p95")
+    parser.add_argument("--weights", nargs="+", type=float)
+    parser.add_argument("--influence", type=float, default=1.0)
+    args = parser.parse_args()
+    if args.weights and (len(args.weights) != len(args.members) or not all(weight > 0 for weight in args.weights)):
+        parser.error("Provide one positive weight per member")
+    run_fusion(args.name, args.members, args.split, args.seed, method=args.method, normalization=args.normalization,
+               weights=args.weights, influence=args.influence)
 
 
 if __name__ == "__main__":

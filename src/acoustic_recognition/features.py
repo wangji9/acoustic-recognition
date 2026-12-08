@@ -130,6 +130,10 @@ def extract(paths, feature, device, batch_size, progress=lambda *_: None):
 def select_channels(features, channels):
     if channels == "paired":
         return features
+    if channels == "trajectory_pair":
+        return features[:, :2]
+    if channels == "trajectory_raw":
+        return features[:, 2]
     near = features[:, 0]
     if channels in ("bands", "bands_rdp4", "bands_rdp8", "time_bins"):
         bands = (near.shape[1] - 5) // 3

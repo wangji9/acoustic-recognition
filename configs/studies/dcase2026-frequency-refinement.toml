@@ -1,0 +1,92 @@
+# The base frequency grid and the synchronized 12-window waveform view share the same normal split.
+[frequency]
+dataset = "dcase2026"
+model = "domain_knn"
+feature = "dcase2026_nabeats_seed0_grid"
+channels = "bands_rdp4"
+k = 3
+density_strength = 0.75
+target_k = 1
+target_allowance = 1.0
+
+[[frequency_models]]
+experiment = "NA-BEATs-DomainBalanced-FrequencyKNN-k1"
+
+[[frequency_models]]
+experiment = "NA-BEATs-DomainBalanced-FrequencyKNN-k2"
+target_k = 2
+
+[[frequency_models]]
+experiment = "NA-BEATs-DomainBalanced-FrequencyKNN-shrink"
+density_strength = 0.45
+target_allowance = 0.8
+
+[trajectory]
+dataset = "dcase2026"
+feature = "coherent_trajectory"
+channels = "near"
+epochs = 180
+early_stop_patience = 25
+early_stop_min_epochs = 40
+early_stop_relative_delta = 0.002
+batch_size = 96
+adapter_width = 96
+aggregation = "top_quarter"
+cosine_schedule = true
+
+[[trajectory_models]]
+experiment = "HarmonicTrajectory-Coherent-PatchMemory"
+model = "temporal_bank"
+family = "unsupervised"
+epochs = 0
+patch_context = 1
+k = 5
+
+[[trajectory_models]]
+experiment = "HarmonicTrajectory-Raw-PatchMemory"
+model = "temporal_bank"
+family = "unsupervised"
+channels = "trajectory_raw"
+epochs = 0
+patch_context = 1
+k = 5
+
+[[trajectory_models]]
+experiment = "HarmonicTrajectory-Coherent-GaussianStates"
+model = "switching_tokens"
+family = "unsupervised"
+epochs = 0
+components = 16
+operating_states = 8
+transition_weight = 0.35
+
+[[trajectory_models]]
+experiment = "HarmonicTrajectory-Coherent-CausalTransformer"
+model = "causal_tokens"
+family = "autoregressive"
+
+[[trajectory_models]]
+experiment = "HarmonicTrajectory-Coherent-MaskedTCN-SSL"
+model = "temporal_tokens"
+family = "self_supervised"
+position = false
+context = "tcn"
+
+[[trajectory_models]]
+experiment = "HarmonicTrajectory-Coherent-BottleneckAE"
+model = "temporal_ae"
+family = "autoencoder"
+channels = "trajectory_pair"
+bottleneck = 12
+epochs = 240
+
+[[trajectory_models]]
+experiment = "HarmonicTrajectory-Coherent-LatentDDPM"
+model = "token_diffusion"
+family = "diffusion"
+
+[[trajectory_models]]
+experiment = "HarmonicTrajectory-Coherent-BlockDDPM"
+model = "token_diffusion"
+family = "diffusion"
+local_noise = true

@@ -9,7 +9,7 @@ from sklearn.decomposition import PCA
 from sklearn.mixture import GaussianMixture
 
 
-MODELS = {"prototype", "local_knn", "gaussian", "subspace", "gmm"}
+MODELS = {"prototype", "local_knn", "domain_knn", "gaussian", "subspace", "gmm"}
 
 
 def unit(rows):
@@ -24,6 +24,20 @@ def closest(distances, neighbors):
     return np.partition(distances, neighbors - 1, axis=1)[:, :neighbors].mean(axis=1)
 
 
+def radii(reference, neighbors):
+    distances = angular(reference, reference)
+    np.fill_diagonal(distances, np.inf)
+    return closest(distances, neighbors)
+
+
+def local_score(queries, reference, neighbors, radius, strength):
+    distance = angular(queries, reference)
+    raw = closest(distance, neighbors)
+    floor = max(float(np.median(radius)) * 0.25, 1e-6)
+    typical = np.maximum(radius[distance.argmin(axis=1)], floor)
+    return raw / np.power(typical, strength)
+
+
 def fit(features, train, domains, config):
     method = config["model"]
     data = features[train].reshape(len(train), -1, features.shape[-1])
@@ -36,6 +50,17 @@ def fit(features, train, domains, config):
             n = min(config["prototypes"], len(source_view))
             centroids = KMeans(n_clusters=n, n_init=3, random_state=config["seed"]).fit(source_view).cluster_centers_
             bank = {"source": unit(centroids), "target": vectors[~source]}
+        elif method == "domain_knn":
+            source_view, target_view = vectors[source], vectors[~source]
+            source_radius = radii(source_view, config["k"])
+            typical = np.median(source_radius)
+            if len(target_view) > config["target_k"]:
+                target_radius = radii(target_view, config["target_k"])
+                target_radius = 0.5 * target_radius + 0.5 * typical
+            else:
+                target_radius = np.full(len(target_view), typical, dtype=source_radius.dtype)
+            bank = {"source": source_view, "target": target_view, "source_radius": source_radius,
+                    "target_radius": target_radius}
         elif method == "local_knn":
             neighbors = config["k"]
             bank = {}
@@ -48,9 +73,7 @@ def fit(features, train, domains, config):
                 vectors = unit((vectors - bank["center"]) @ bank["axes"].T / bank["scale"])
             bank["reference"] = vectors
             if config["density_strength"]:
-                distances = angular(vectors, vectors)
-                np.fill_diagonal(distances, np.inf)
-                bank["radii"] = closest(distances, neighbors)
+                bank["radii"] = radii(vectors, neighbors)
         elif method == "gmm":
             projector = PCA(n_components=min(config["components"], len(vectors) - 1, vectors.shape[-1]),
                             svd_solver="randomized", random_state=config["seed"]).fit(vectors)
@@ -85,14 +108,17 @@ def score_view(vectors, bank, config):
     if method == "local_knn":
         if "axes" in bank:
             vectors = unit((vectors - bank["center"]) @ bank["axes"].T / bank["scale"])
-        distance = angular(vectors, bank["reference"])
-        raw = closest(distance, config["k"])
         if "radii" not in bank:
-            return raw
-        nearest = distance.argmin(axis=1)
-        floor = max(float(np.median(bank["radii"])) * 0.25, 1e-6)
-        radius = np.maximum(bank["radii"][nearest], floor)
-        return raw / np.power(radius, config["density_strength"])
+            return closest(angular(vectors, bank["reference"]), config["k"])
+        return local_score(vectors, bank["reference"], config["k"], bank["radii"], config["density_strength"])
+    if method == "domain_knn":
+        strength = config["density_strength"]
+        source = local_score(vectors, bank["source"], config["k"], bank["source_radius"], strength)
+        if not len(bank["target"]):
+            return source
+        target = local_score(vectors, bank["target"], min(config["target_k"], len(bank["target"])),
+                             bank["target_radius"], strength)
+        return np.minimum(source, target / config["target_allowance"])
     if method == "gmm":
         projected = (vectors - bank["center"]) @ bank["axes"].T / bank["scale"]
         residual = projected[:, None, :] - bank["means"]

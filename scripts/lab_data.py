@@ -262,7 +262,7 @@ def technology_paradigm(meta):
         return "自监督与域适配"
     if model in ("gaussian", "gmm", "subspace", "switching_tokens") or name.startswith(("e1-", "d3-")):
         return "无监督分布与状态建模"
-    if name.startswith(("e6-", "d4-")) or model in ("local_knn", "temporal_bank") or "prototype" in name:
+    if name.startswith(("e6-", "d4-")) or model in ("local_knn", "domain_knn", "temporal_bank") or "prototype" in name:
         return "原型、局部密度与记忆库"
     if model in ("dense_ae", "temporal_ae") or meta["protocol"] == "official" or name.startswith("convae"):
         return "自编码与重构"

@@ -36,11 +36,13 @@ const pct = value => value == null ? "—" : (100 * value).toFixed(2);
 let runs = [], samples = [], selected = null, detail = null;
 let chartSeries = [];
 let featureTrace = false;
+let lossHitTest = null;
 let followActive = true;
 let followCurve = true;
 let runSamples = [], scoreDistribution = null, scoreRequest = "";
 let generation = 0;
 let visibleRunSignature = "";
+const openParadigms = new Set();
 
 async function json(url) {
   const response = await fetch(url, {cache: "no-store"});
@@ -97,15 +99,88 @@ function seriesPlot(canvas, points, descriptors, fixedRange, xLabel) {
   }
 }
 
+function tickStep(range, divisions) {
+  const rough = range / divisions;
+  const order = 10 ** Math.floor(Math.log10(rough));
+  return [1, 2, 2.5, 5, 10].find(value => value >= rough / order) * order;
+}
+
+function matlabLossPlot(canvas, points) {
+  const {width, height} = canvas.getBoundingClientRect();
+  if (!width || !height) return null;
+  const dpi = window.devicePixelRatio || 1;
+  canvas.width = width * dpi;
+  canvas.height = height * dpi;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(dpi, dpi);
+  const left = 73, right = width - 19, top = 16, bottom = height - 49;
+  const xStart = points[0].epoch;
+  const xStop = Math.max(xStart + 1, points.at(-1).epoch);
+  const values = points.flatMap(row => [row.train_loss, row.validation_loss]);
+  const low = Math.min(...values), high = Math.max(...values);
+  const range = Math.max(high - low, Math.max(Math.abs(high) * 0.05, 1e-8));
+  const yStep = tickStep(range * 1.15, 5);
+  const yStart = Math.floor((low - range * 0.06) / yStep) * yStep;
+  const yStop = Math.ceil((high + range * 0.06) / yStep) * yStep;
+  const xStep = Math.max(1, Math.ceil(tickStep(xStop - xStart, Math.max(4, Math.floor(width / 117)))));
+  const toX = value => left + (right - left) * (value - xStart) / (xStop - xStart);
+  const toY = value => bottom - (bottom - top) * (value - yStart) / (yStop - yStart);
+  ctx.font = '12px Arial, "Microsoft YaHei", sans-serif';
+  ctx.fillStyle = "#262626";
+  ctx.strokeStyle = "#d8d8d8";
+  ctx.lineWidth = 0.7;
+  ctx.textAlign = "right";
+  ctx.textBaseline = "middle";
+  for (let value = yStart; value <= yStop + yStep * 0.01; value += yStep) {
+    const y = toY(value);
+    ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
+    ctx.fillText(Math.abs(value) < yStep * 0.01 ? "0" : Number(value.toPrecision(4)).toString(), left - 8, y);
+  }
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  const ticks = new Set([xStart, xStop]);
+  for (let value = Math.ceil(xStart / xStep) * xStep; value < xStop; value += xStep) {
+    if (Math.abs(toX(value) - left) >= 26 && Math.abs(toX(value) - right) >= 26) ticks.add(value);
+  }
+  for (const value of ticks) {
+    const x = toX(value);
+    ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke();
+    ctx.fillText(String(value), x, bottom + 7);
+  }
+  ctx.strokeStyle = "#262626"; ctx.lineWidth = 1;
+  ctx.strokeRect(left, top, right - left, bottom - top);
+  ctx.font = '600 13px Arial, "Microsoft YaHei", sans-serif';
+  ctx.fillText("训练轮次", (left + right) / 2, height - 17);
+  ctx.save(); ctx.translate(13, (top + bottom) / 2); ctx.rotate(-Math.PI / 2);
+  ctx.fillText("损失", 0, 0); ctx.restore();
+  ctx.lineWidth = 1.7;
+  for (const [key, color] of [["train_loss", "#0072bd"], ["validation_loss", "#d95319"]]) {
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    points.forEach((row, index) => {
+      const x = toX(row.epoch), y = toY(row[key]);
+      if (index) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+    });
+    ctx.stroke();
+    if (points.length === 1) {
+      ctx.beginPath(); ctx.arc(toX(xStart), toY(points[0][key]), 3, 0, 2 * Math.PI);
+      ctx.fillStyle = color; ctx.fill();
+    }
+  }
+  return x => {
+    const epoch = xStart + (x - left) / (right - left) * (xStop - xStart);
+    return points.reduce((nearest, row) => Math.abs(row.epoch - epoch) < Math.abs(nearest.epoch - epoch) ? row : nearest);
+  };
+}
+
 function gpuView() {
   const last = samples.at(-1);
   const fresh = last && Date.now() - Date.parse(last.time) < 15000;
   put("gpuFresh", fresh ? "最近 " + time(last.time) : last ? "采样已暂停" : "等待采样");
   if (!last) return;
   put("gpuPct", Math.round(last.util) + "%");
-  put("gpuMem", (last.used / 1024).toFixed(1));
-  put("gpuCapacity", "GiB / " + (last.total / 1024).toFixed(1) + " GiB");
-  put("gpuName", last.name);
+  put("gpuMem", (last.used / 1024).toFixed(1) + " / " + (last.total / 1024).toFixed(1) + " GiB");
+  byId("gpuName").title = last.name;
   put("gpuPower", Math.round(last.power) + " W");
   put("gpuTemp", last.temp + " °C");
   const replay = byId("gpuMode").value === "run";
@@ -225,6 +300,7 @@ function lossView() {
   chartSeries = detail?.curves[byId("curve").value] || [];
   const latest = chartSeries.at(-1);
   featureTrace = false;
+  lossHitTest = null;
   put("traceHeading", referenceOnly ? "特征处理 / 正常验证" : "训练 / 验证损失");
   put("tracePrimary", "训练损失");
   put("traceSecondary", "验证损失");
@@ -264,9 +340,7 @@ function lossView() {
   put("lossReadout", ["已训练 " + latest.epoch + (run?.epochs ? " / " + run.epochs : "") + " 轮",
     "最低验证损失在第 " + (fitted?.selected_epoch ?? best.epoch) + " 轮", stopping,
     latest.train_loss.toPrecision(4) + " / " + latest.validation_loss.toPrecision(4)].filter(Boolean).join(" · "));
-  seriesPlot(byId("lossPlot"), chartSeries,
-    [{key: "train_loss", color: "#087763"}, {key: "validation_loss", color: "#4669c6"}],
-    null, row => "Epoch " + row.epoch);
+  lossHitTest = matlabLossPlot(byId("lossPlot"), chartSeries);
 }
 
 function cellRow(parent, values, element = "td") {
@@ -314,8 +388,7 @@ async function refreshRun() {
     run.epochs ? "上限 " + run.epochs + " 轮" : run.model === "fusion" ? "分数融合" : "冻结特征 / 正常参考"].join(" · "));
   put("runBadge", statusLabels[run.status] || run.status);
   byId("runBadge").className = "badge " + run.status;
-  const note = run.protocol === "joint" ? "历史合训。开发集与评估集机型的正常样本共同参与训练，曲线反映同一次训练。"
-    : run.error || run.note;
+  const note = run.error || (run.protocol === "joint" ? "Dev 与 Eval 正常样本合训" : "");
   byId("scopeNote").hidden = !note;
   put("scopeNote", note || "");
   const latest = run.progress || data.events.at(-1);
@@ -357,18 +430,41 @@ async function refreshRun() {
 
   const eventList = byId("events");
   eventList.replaceChildren();
-  const recent = data.events.filter((event, i, list) => event.phase !== "validate" ||
-    list[i + 1]?.phase !== "epoch");
+  const recent = data.events.filter((event, i, list) => {
+    const next = list[i + 1];
+    return !(["train", "validate"].includes(event.phase) && next?.machine === event.machine
+      && ["train", "validate", "epoch"].includes(next.phase));
+  });
   for (const event of recent.slice(-12).reverse()) {
-    const li = make("li");
-    if (event.time) li.append(make("time", time(event.time)));
-    const message = [phases[event.phase]?.[1] || event.phase, event.machine, event.epoch ? "E" + event.epoch : "",
-      event.phase === "train_features" || event.phase === "test_features" ? event.current + "/" + event.total : ""]
-      .filter(Boolean).join(" · ");
-    li.append(make("span", message));
+    const li = make("li", null, event.phase === "failed" ? "event-failed" : "");
+    li.append(make("time", time(event.time) || "—"));
+    const body = make("div");
+    const machine = event.machine ? event.machine + (event.section ? "/" + event.section : "") : "";
+    const phase = phases[event.phase]?.[1] || event.phase;
+    body.append(make("span", [machine, phase].filter(Boolean).join(" · "), "event-title"));
+    let description = "";
+    if (event.phase === "epoch") {
+      description = "第 " + event.epoch + (event.total ? " / " + event.total : "") + " 轮 · 训练 "
+        + event.train_loss.toPrecision(4) + " · 验证 " + event.validation_loss.toPrecision(4);
+    } else if (event.phase === "evaluate") {
+      description = "源域 AUC " + pct(event.auc_source) + "% · 目标域 AUC " + pct(event.auc_target)
+        + "% · pAUC " + pct(event.pauc) + "%";
+    } else if (event.phase === "validation_scores") {
+      description = "正常验证 " + event.current + " 段 · P95 " + event.normal_score_p95?.toPrecision(4);
+    } else if (event.phase === "fitted" && event.trained_epochs != null) {
+      description = "训练 " + event.trained_epochs + " 轮 · 最佳第 " + event.selected_epoch
+        + " 轮 · " + (event.stop_reason === "patience" ? "验证早停" : "达到上限");
+    } else if (event.error) {
+      description = event.error;
+    } else if (event.total) {
+      const unit = {epoch: "轮", clip: "段", section: "组"}[event.unit] || "";
+      description = event.current + " / " + event.total + " " + unit + (event.cached ? " · 缓存" : "");
+    }
+    if (description) body.append(make("span", description, "event-detail"));
+    li.append(body);
     eventList.append(li);
   }
-  if (!recent.length) eventList.append(make("li", "历史运行可查看已保存的损失和指标。"));
+  if (!recent.length) eventList.append(make("p", "无事件记录"));
   const links = byId("runFiles");
   links.replaceChildren();
   const available = [];
@@ -402,10 +498,8 @@ async function refreshOverview() {
       selected = running.find(run => run.key === selected)?.key || running[0]?.key || runs[0]?.key;
     }
     put("activeCount", running.length);
-    put("activeCaption", running[0] ? names[running[0].experiment] || running[0].experiment : "运行");
     put("completeCount", runs.filter(run => run.status === "complete").length);
     put("connection", "实时连接");
-    put("updated", "更新 " + time(new Date()));
     runList();
     gpuView();
     await refreshRun();
@@ -434,41 +528,59 @@ async function refreshTable() {
       return;
     }
     const columns = [...data.machines, "Total"];
-    const tbody = tableWith(container, ["方法", "运行数", ...columns, "运行时间（秒）", "首次开始（北京时间）"],
-      "paper-table");
     const best = {};
     for (const row of data.rows.filter(row => row.protocol === "section")) {
       for (const [column, cell] of Object.entries({...row.machines, Total: row.total})) {
         best[column] = Math.max(best[column] ?? -Infinity, cell.mean);
       }
     }
-    let group;
+    const paradigms = new Map();
     for (const row of data.rows) {
-      if (group !== row.protocol) {
-        group = row.protocol;
-        const header = cellRow(tbody, [protocols[group]]);
-        header.className = "group";
-        header.cells[0].colSpan = columns.length + 4;
+      const title = row.paradigm || "其他方法";
+      if (!paradigms.has(title)) paradigms.set(title, []);
+      paradigms.get(title).push(row);
+    }
+    container.replaceChildren();
+    for (const [paradigm, rows] of paradigms) {
+      const panel = make("details", null, "paradigm");
+      panel.open = openParadigms.has(paradigm);
+      panel.addEventListener("toggle", () => {
+        if (!panel.isConnected) return;
+        if (panel.open) openParadigms.add(paradigm);
+        else openParadigms.delete(paradigm);
+      });
+      const scroll = make("div", null, "scroll");
+      panel.append(make("summary", paradigm), scroll);
+      container.append(panel);
+      const tbody = tableWith(scroll, ["方法", "运行数", ...columns, "运行时间（秒）", "首次开始（北京时间）"], "paper-table");
+      let group;
+      for (const row of rows) {
+        if (group !== row.protocol) {
+          group = row.protocol;
+          const header = cellRow(tbody, [protocols[group]]);
+          header.className = "group";
+          header.cells[0].colSpan = columns.length + 4;
+        }
+        const formatted = row.method.replace(" (joint Dev/Eval)", " †");
+        const tr = cellRow(tbody, [names[formatted] || formatted, row.n]);
+        const cells = {...row.machines, Total: row.total};
+        for (const column of columns) {
+          const cell = cells[column];
+          const output = cell ? cell.mean.toFixed(2) + (cell.std == null ? "" : " ± " + cell.std.toFixed(2)) : "—";
+          const td = make("td");
+          if (row.protocol === "section" && cell && best[column] === cell.mean) td.append(make("strong", output));
+          else td.textContent = output;
+          tr.append(td);
+        }
+        const duration = row.runtime_seconds;
+        const timeCell = make("td", duration ? duration.mean.toFixed(1) : "—");
+        if (duration) timeCell.title = duration.n + " 次计时" + (duration.std == null ? "" : " · 标准差 " + duration.std.toFixed(1) + " 秒");
+        tr.append(timeCell);
+        const start = row.started_at;
+        const startCell = make("td", start ? start.slice(0, 19).replace("T", " ") : "—");
+        if (start) startCell.title = start;
+        tr.append(startCell);
       }
-      const formatted = row.method.replace(" (joint Dev/Eval)", " †");
-      const tr = cellRow(tbody, [names[formatted] || formatted, row.n]);
-      const cells = {...row.machines, Total: row.total};
-      for (const column of columns) {
-        const cell = cells[column];
-        const output = cell ? cell.mean.toFixed(2) + (cell.std == null ? "" : " ± " + cell.std.toFixed(2)) : "—";
-        const td = make("td");
-        if (row.protocol === "section" && cell && best[column] === cell.mean) td.append(make("strong", output));
-        else td.textContent = output;
-        tr.append(td);
-      }
-      const duration = row.runtime_seconds;
-      const timeCell = make("td", duration ? duration.mean.toFixed(1) : "—");
-      if (duration) timeCell.title = duration.n + " 次计时" + (duration.std == null ? "" : " · 标准差 " + duration.std.toFixed(1) + " 秒");
-      tr.append(timeCell);
-      const start = row.started_at;
-      const startCell = make("td", start ? start.slice(0, 19).replace("T", " ") : "—");
-      if (start) startCell.title = start;
-      tr.append(startCell);
     }
   } catch (error) {
     if (token === generation) byId("paperTable").replaceChildren(make("div", error.message, "empty"));
@@ -484,7 +596,7 @@ for (const id of ["dataset", "split", "metric", "paperStudy"]) byId(id).addEvent
 byId("lossPlot").addEventListener("pointermove", event => {
   const width = event.currentTarget.getBoundingClientRect().width;
   const ratio = Math.max(0, Math.min(1, (event.offsetX - 45) / (width - 57)));
-  const point = chartSeries[Math.round(ratio * (chartSeries.length - 1))];
+  const point = lossHitTest ? lossHitTest(event.offsetX) : chartSeries[Math.round(ratio * (chartSeries.length - 1))];
   if (point) put("lossReadout", featureTrace ? time(point.time) + " · " + point.current + " / " + point.total
     : "第 " + point.epoch + " 轮 · " + point.train_loss.toPrecision(4) + " / " + point.validation_loss.toPrecision(4));
 });

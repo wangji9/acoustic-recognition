@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DCASE 声学实验台</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/lab-ui/lab.css?v=3">
-  <script src="/lab-ui/lab.js?v=11" defer></script>
+  <link rel="stylesheet" href="/lab-ui/lab.css?v=4">
+  <script src="/lab-ui/lab.js?v=12" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -20,14 +20,13 @@
   </header>
   <main>
     <div class="heading">
-      <div><h1>声学异常检测</h1><p>训练、验证和评估监控</p></div>
-      <span id="updated" class="muted"></span>
+      <h1>声学异常检测</h1>
     </div>
     <div class="overview" aria-label="实验概览">
-      <div><span>当前进行中</span><strong id="activeCount">—</strong><small id="activeCaption">运行</small></div>
-      <div><span>已完成实验</span><strong id="completeCount">—</strong><small>含历史运行</small></div>
-      <div><span>GPU 利用率</span><strong id="gpuPct">—</strong><small id="gpuName">服务器 GPU</small></div>
-      <div><span>显存占用</span><strong id="gpuMem">—</strong><small id="gpuCapacity">GiB</small></div>
+      <div><span>进行中实验</span><strong id="activeCount">—</strong></div>
+      <div><span>已完成实验</span><strong id="completeCount">—</strong></div>
+      <div><span id="gpuName">GPU 利用率</span><strong id="gpuPct">—</strong></div>
+      <div><span>显存占用</span><strong id="gpuMem">—</strong></div>
     </div>
     <div id="live" class="workspace">
       <aside class="panel runs">
@@ -51,12 +50,12 @@
         <div class="curve-head"><h3 id="traceHeading">训练 / 验证损失</h3><select id="curve" aria-label="选择机型曲线"></select></div>
         <div id="lossEmpty" class="empty" hidden></div>
         <canvas id="lossPlot" aria-label="训练与验证损失折线图"></canvas>
-        <div id="lossLegend" class="legend"><span id="tracePrimary">训练损失</span><span id="traceSecondary">验证损失</span><span id="lossReadout"></span></div>
+        <div id="lossLegend" class="legend loss-legend"><span id="tracePrimary">训练损失</span><span id="traceSecondary">验证损失</span><span id="lossReadout"></span></div>
         <div id="runFiles" class="links"></div>
       </section>
       <aside class="right-rail">
         <section class="panel gpu">
-          <div class="panel-head"><h2>GPU 遥测</h2><span id="gpuFresh" class="muted">每 3 秒采样</span></div>
+          <div class="panel-head"><h2>GPU 遥测</h2><span id="gpuFresh" class="muted"></span></div>
           <select id="gpuMode" aria-label="GPU 时间范围"><option value="live">实时遥测</option><option value="run">所选运行时段</option></select>
           <div class="gpu-values"><div><strong id="gpuPower">—</strong><span>功耗</span></div>
             <div><strong id="gpuTemp">—</strong><span>温度</span></div></div>
@@ -70,13 +69,13 @@
       </aside>
     </div>
     <section class="panel outcomes">
-      <div class="panel-head"><div><h2>所选运行的评估结果</h2><p class="muted">机型、域与低误报表现</p></div>
+      <div class="panel-head"><h2>机型评估</h2>
         <a class="button" id="domainExport" href="#" hidden>逐机型 LaTeX</a></div>
       <div id="runResults" class="scroll"></div>
       <div id="distribution" class="distribution" hidden>
         <div class="curve-head"><h3>异常分数分布</h3><select id="distributionMachine" aria-label="选择分数分布机型"></select></div>
         <canvas id="distributionPlot" aria-label="正常与异常样本分数直方图"></canvas>
-        <div class="legend"><span>正常</span><span>异常</span><span>横轴为异常分数，纵轴为样本数</span></div>
+        <div class="legend"><span>正常</span><span>异常</span></div>
       </div>
     </section>
     <section id="paper" class="panel paper">

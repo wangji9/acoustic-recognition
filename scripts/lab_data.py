@@ -235,6 +235,30 @@ def start_time(meta, path):
     return None
 
 
+def technology_paradigm(meta):
+    name = meta["experiment"].casefold()
+    model = meta.get("model")
+    if model == "token_diffusion" or "diffusion" in name:
+        return "扩散建模"
+    if model == "causal_tokens" or "causal" in name:
+        return "自回归预测"
+    if model == "fusion":
+        return "多尺度与分数融合"
+    if name.startswith(("e4-", "e5-", "d2-", "noise-reference")) or name.startswith("merl-"):
+        return "双通道与噪声感知"
+    if model in ("masked_band", "temporal_tokens", "temporal_corruption", "normal_adapter") or "adapter" in name:
+        return "自监督与域适配"
+    if model in ("gaussian", "gmm", "subspace", "switching_tokens") or name.startswith(("e1-", "d3-")):
+        return "无监督分布与状态建模"
+    if name.startswith(("e6-", "d4-")) or model in ("local_knn", "temporal_bank") or "prototype" in name:
+        return "原型、局部密度与记忆库"
+    if model in ("dense_ae", "temporal_ae") or meta["protocol"] == "official" or "ae" in name and name.endswith("historical)"):
+        return "自编码与重构"
+    if meta["protocol"] in ("joint", "legacy"):
+        return "历史监督与合训"
+    return "冻结预训练表征"
+
+
 def paper_rows(items, dataset, split, metric):
     grouped = defaultdict(dict)
     first_attempts = {}
@@ -256,25 +280,26 @@ def paper_rows(items, dataset, split, metric):
             group = (meta["protocol"], name)
             trial = meta["seed"] if meta["protocol"] == "section" else meta["key"]
             if trial not in grouped[group]:
-                grouped[group][trial] = (rows, runtime_seconds(meta, path), started)
+                grouped[group][trial] = (rows, runtime_seconds(meta, path), started, technology_paradigm(meta))
     tables = []
     for (protocol, name), trials in sorted(grouped.items(), key=lambda item: (
             ("official", "section", "legacy", "joint").index(item[0][0]), item[0][1])):
         cells = defaultdict(list)
-        for rows, _, _ in trials.values():
+        for rows, _, _, _ in trials.values():
             by_machine = defaultdict(list)
             for row in rows:
                 by_machine[row["machine"]].append(row)
             for machine, machine_rows in by_machine.items():
                 cells[machine].append(value(machine_rows, metric))
-        times = [elapsed for _, elapsed, _ in trials.values() if elapsed is not None]
+        times = [elapsed for _, elapsed, _, _ in trials.values() if elapsed is not None]
         first = first_attempts.get(name) if protocol == "section" else min(
-            (started for _, _, started in trials.values() if started is not None), default=None)
+            (started for _, _, started, _ in trials.values() if started is not None), default=None)
         duration = {"n": len(times), "mean": mean(times),
                     "std": stdev(times) if len(times) > 1 else None} if times else None
         tables.append({"method": name, "protocol": protocol, "n": len(trials),
+                       "paradigm": next(iter(trials.values()))[3],
                        "machines": {key: estimate(values) for key, values in cells.items()},
-                       "total": estimate([value(rows, metric) for rows, _, _ in trials.values()]),
+                       "total": estimate([value(rows, metric) for rows, _, _, _ in trials.values()]),
                        "runtime_seconds": duration,
                        "started_at": first.astimezone(ZoneInfo("Asia/Shanghai")).isoformat(timespec="microseconds") if first else None})
     tables.sort(key=lambda row: (row["started_at"] is None, row["started_at"] or ""))
@@ -286,13 +311,13 @@ def table_csv(table):
     columns = [*table["machines"], "Total"]
     stream = io.StringIO()
     writer = csv.writer(stream)
-    writer.writerow(["Method", "Training protocol", "Runs", "Metric",
+    writer.writerow(["Method", "Paradigm", "Training protocol", "Runs", "Metric",
                      *[f"{label} {stat} (%)" for label in columns for stat in ("mean", "sd")],
                      "Runtime mean (s)", "Runtime sd (s)", "Timed runs", "First start (UTC+08:00)"])
     for row in table["rows"]:
         cells = {**row["machines"], "Total": row["total"]}
         duration = row["runtime_seconds"] or {}
-        writer.writerow([row["method"], row["protocol"], row["n"], METRIC_NAMES[table["metric"]],
+        writer.writerow([row["method"], row["paradigm"], row["protocol"], row["n"], METRIC_NAMES[table["metric"]],
                          *[(cells.get(col) or {}).get(stat) for col in columns for stat in ("mean", "std")],
                          duration.get("mean"), duration.get("std"), duration.get("n", 0), row["started_at"]])
     return stream.getvalue()

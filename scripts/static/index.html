@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DCASE 2026 Task 2 声学异常检测 · 训练监控面板</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #0b1220;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --blue: #38bdf8;
+      --orange: #fb923c;
+      --green: #34d399;
+      --red: #f87171;
+      --yellow: #fbbf24;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container { max-width: 1400px; margin: 0 auto; padding: 20px; }
+    header {
+      display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px 20px; margin-bottom: 18px;
+    }
+    h1 { margin: 0; font-size: 20px; font-weight: 700; }
+    .subtitle { color: var(--muted); font-size: 13px; margin-top: 2px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    select, input[type="number"] {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 6px 10px; font-size: 13px;
+    }
+    label.inline { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+    button {
+      border: none; border-radius: 8px; padding: 7px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
+      transition: opacity 0.15s;
+    }
+    button:hover { opacity: 0.9; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: var(--blue); color: #082f49; }
+    .btn-danger { background: var(--red); color: #450a0a; }
+    .btn-secondary { background: #334155; color: var(--text); }
+    .badge {
+      display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    }
+    .badge-running { background: rgba(56,189,248,0.18); color: var(--blue); border: 1px solid rgba(56,189,248,0.4); }
+    .badge-complete { background: rgba(52,211,153,0.18); color: var(--green); border: 1px solid rgba(52,211,153,0.4); }
+    .badge-idle { background: rgba(148,163,184,0.18); color: var(--muted); border: 1px solid rgba(148,163,184,0.3); }
+    .badge-scoring { background: rgba(251,191,36,0.18); color: var(--yellow); border: 1px solid rgba(251,191,36,0.4); }
+
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px;
+    }
+    .card-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .card-val { font-size: 22px; font-weight: 700; }
+    .card-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+    .grid-2 { display: grid; grid-template-columns: 1.25fr 1fr; gap: 18px; margin-bottom: 18px; }
+    @media (max-width: 1024px) { .grid-2 { grid-template-columns: 1fr; } }
+
+    .section-title {
+      display: flex; align-items: center; justify-content: space-between; margin: 0 0 12px 0; font-size: 15px; font-weight: 600;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; }
+    tbody tr { cursor: pointer; transition: background 0.12s; }
+    tbody tr:hover { background: rgba(56,189,248,0.08); }
+    tbody tr.selected { background: rgba(56,189,248,0.16); }
+    .progress-bar { width: 100%; height: 6px; background: var(--panel-2); border-radius: 999px; overflow: hidden; }
+    .progress-fill { height: 100%; background: var(--blue); transition: width 0.3s; }
+    .progress-fill.done { background: var(--green); }
+
+    .chart-box { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+    .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+    .tab { background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); padding: 5px 12px; border-radius: 8px; font-size: 12px; cursor: pointer; }
+    .tab.active { background: var(--blue); color: #082f49; border-color: var(--blue); font-weight: 700; }
+
+    pre.log-box {
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px; color: #cbd5e1; max-height: 280px; overflow-y: auto; white-space: pre-wrap; margin: 0;
+    }
+    a.link { color: var(--blue); text-decoration: none; font-size: 13px; }
+    a.link:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>DCASE 2026 Task 2 声学异常检测训练监控 <span id="statusBadge" class="badge badge-idle">加载中</span></h1>
+      <div class="subtitle">命令行训练实时监控 · 端口 13003 · 12台机器 (7 Dev + 5 Eval) Autoencoder Baseline</div>
+    </div>
+    <div class="controls">
+      <label class="inline">查看轮次:
+        <select id="runSelect"></select>
+      </label>
+      <label class="inline">Epochs:
+        <input id="inputEpochs" type="number" min="1" max="500" value="100" style="width:72px" />
+      </label>
+      <label class="inline">Jobs:
+        <input id="inputJobs" type="number" min="1" max="8" value="4" style="width:58px" />
+      </label>
+      <label class="inline">
+        <input id="inputForce" type="checkbox" /> 从头重训
+      </label>
+      <button id="btnStart" class="btn-primary" onclick="startTrain()">启动训练</button>
+      <button id="btnStop" class="btn-danger" onclick="stopTrain()" disabled>停止训练</button>
+      <a id="staticReportLink" class="link" href="#" target="_blank" style="display:none">静态完整报告 ↗</a>
+    </div>
+  </header>
+
+  <div class="grid-4">
+    <div class="card">
+      <div class="card-label">总体进度</div>
+      <div class="card-val" id="cardProgress">- / 12</div>
+      <div class="progress-bar" style="margin-top:8px"><div id="overallBar" class="progress-fill" style="width:0%"></div></div>
+      <div class="card-sub" id="cardRunName">-</div>
+    </div>
+    <div class="card">
+      <div class="card-label">GPU 状态</div>
+      <div class="card-val" id="cardGpuUtil">-</div>
+      <div class="card-sub" id="cardGpuInfo">检测中...</div>
+    </div>
+    <div class="card">
+      <div class="card-label">Dev Official Score (MSE / MAHALA)</div>
+      <div class="card-val" id="cardDevScore">-</div>
+      <div class="card-sub">AUCsource / AUCtarget / pAUC 调和平均</div>
+    </div>
+    <div class="card">
+      <div class="card-label">Eval Official Score (MSE / MAHALA)</div>
+      <div class="card-val" id="cardEvalScore">-</div>
+      <div class="card-sub">AUCsource / AUCtarget / pAUC 调和平均</div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="section-title">
+        <span>12台机器实时训练状态 (点击行查看Loss曲线)</span>
+        <span class="subtitle" id="lastUpdated">-</span>
+      </div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>集合</th>
+              <th>机器</th>
+              <th>状态</th>
+              <th>轮次</th>
+              <th>Train Loss</th>
+              <th>Val Loss</th>
+            </tr>
+          </thead>
+          <tbody id="machineTable"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">
+        <span id="chartTitle">Loss 曲线</span>
+        <span class="subtitle" id="chartSubtitle">选择左侧机器查看</span>
+      </div>
+      <div class="chart-box">
+        <svg id="lossSvg" viewBox="0 0 600 320" width="100%" height="320"></svg>
+        <div class="legend">
+          <span><i class="dot" style="background:#38bdf8"></i> Train Loss</span>
+          <span><i class="dot" style="background:#fb923c"></i> Val Loss</span>
+          <span><i class="dot" style="background:#34d399"></i> Recon Source</span>
+          <span><i class="dot" style="background:#c084fc"></i> Recon Target</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:18px">
+    <div class="section-title">
+      <span>DCASE 官方评估指标明细</span>
+      <div class="tabs">
+        <span class="tab active" onclick="setMetricFilter('dev', 'MSE', this)">Dev · MSE</span>
+        <span class="tab" onclick="setMetricFilter('dev', 'MAHALA', this)">Dev · MAHALA</span>
+        <span class="tab" onclick="setMetricFilter('eval', 'MSE', this)">Eval · MSE</span>
+        <span class="tab" onclick="setMetricFilter('eval', 'MAHALA', this)">Eval · MAHALA</span>
+      </div>
+    </div>
+    <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr>
+            <th>机器</th>
+            <th>AUC</th>
+            <th>AUC source</th>
+            <th>AUC target</th>
+            <th>pAUC</th>
+            <th>Precision</th>
+            <th>Recall</th>
+            <th>F1</th>
+          </tr>
+        </thead>
+        <tbody id="metricsTable"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="section-title">
+      <span>实时训练日志</span>
+      <span class="subtitle">logs/train-runner.log 或最近机器日志</span>
+    </div>
+    <pre id="logBox" class="log-box">等待日志...</pre>
+  </div>
+</div>
+
+<script>
+let currentEpochs = 100;
+let selectedKey = null;
+let metricMode = 'dev';
+let metricScore = 'MSE';
+let latestData = null;
+
+function fmt(v, digits = 4) {
+  return (v === null || v === undefined || Number.isNaN(v)) ? '-' : Number(v).toFixed(digits);
+}
+function pct(v) {
+  return (v === null || v === undefined || Number.isNaN(v)) ? '-' : (Number(v) * 100).toFixed(2) + '%';
+}
+
+async function fetchRuns() {
+  const res = await fetch('/api/runs');
+  const data = await res.json();
+  const sel = document.getElementById('runSelect');
+  const prev = sel.value;
+  sel.innerHTML = '';
+  if (!data.runs.length) {
+    const opt = document.createElement('option');
+    opt.value = currentEpochs;
+    opt.textContent = `epochs-${currentEpochs}`;
+    sel.appendChild(opt);
+    return;
+  }
+  data.runs.forEach(r => {
+    const opt = document.createElement('option');
+    opt.value = r.epochs;
+    opt.textContent = r.name + (r.running ? ' (运行中)' : '');
+    sel.appendChild(opt);
+  });
+  if (prev && [...sel.options].some(o => Number(o.value) === Number(prev))) {
+    sel.value = prev;
+  } else {
+    currentEpochs = Number(data.runs[0].epochs);
+    sel.value = currentEpochs;
+  }
+}
+
+document.getElementById('runSelect').addEventListener('change', (e) => {
+  currentEpochs = Number(e.target.value);
+  refresh();
+});
+
+function setMetricFilter(mode, score, el) {
+  metricMode = mode;
+  metricScore = score;
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  el.classList.add('active');
+  renderMetrics();
+}
+
+function drawChart(machine) {
+  const svg = document.getElementById('lossSvg');
+  const title = document.getElementById('chartTitle');
+  const sub = document.getElementById('chartSubtitle');
+  if (!machine) {
+    svg.innerHTML = '<text x="300" y="160" text-anchor="middle" fill="#94a3b8" font-size="14">暂无训练数据</text>';
+    return;
+  }
+  title.textContent = `${machine.mode}/${machine.machine} Loss 曲线`;
+  const rows = machine.losses || [];
+  sub.textContent = `已完成 ${rows.length} / ${machine.target_epochs} 轮`;
+  if (!rows.length) {
+    svg.innerHTML = '<text x="300" y="160" text-anchor="middle" fill="#94a3b8" font-size="14">等待首个 Epoch 完成...</text>';
+    return;
+  }
+
+  const W = 600, H = 320, padL = 54, padR = 16, padT = 18, padB = 34;
+  const cw = W - padL - padR, ch = H - padT - padB;
+  const series = [
+    { key: 'loss', color: '#38bdf8' },
+    { key: 'val_loss', color: '#fb923c' },
+    { key: 'recon_loss_source', color: '#34d399' },
+    { key: 'recon_loss_target', color: '#c084fc' },
+  ];
+  let allVals = [];
+  rows.forEach(r => series.forEach(s => { if (Number.isFinite(r[s.key])) allVals.push(r[s.key]); }));
+  let minY = Math.min(...allVals), maxY = Math.max(...allVals);
+  if (minY === maxY) { minY -= 0.1; maxY += 0.1; }
+  const maxX = Math.max(2, rows.length);
+
+  const xPos = (ep) => padL + ((ep - 1) / (maxX - 1 || 1)) * cw;
+  const yPos = (v) => padT + ch - ((v - minY) / (maxY - minY)) * ch;
+
+  let out = '';
+  for (let i = 0; i <= 4; i++) {
+    const y = padT + (ch * i) / 4;
+    const val = maxY - ((maxY - minY) * i) / 4;
+    out += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#334155" stroke-dasharray="3,3"/>`;
+    out += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" fill="#94a3b8" font-size="11">${val.toFixed(3)}</text>`;
+  }
+  [1, Math.ceil(rows.length / 2), rows.length].forEach(ep => {
+    const x = xPos(ep);
+    out += `<text x="${x}" y="${H - 10}" text-anchor="middle" fill="#94a3b8" font-size="11">E${ep}</text>`;
+  });
+
+  series.forEach(s => {
+    const pts = rows.map(r => `${xPos(r.epoch).toFixed(1)},${yPos(r[s.key]).toFixed(1)}`).join(' ');
+    out += `<polyline fill="none" stroke="${s.color}" stroke-width="2" points="${pts}"/>`;
+  });
+  svg.innerHTML = out;
+}
+
+function renderMetrics() {
+  const tbody = document.getElementById('metricsTable');
+  if (!latestData || !latestData.metrics || !latestData.metrics.length) {
+    tbody.innerHTML = '<tr><td colspan="8" style="color:#94a3b8;text-align:center">训练完成后自动生成评估指标</td></tr>';
+    return;
+  }
+  const rows = latestData.metrics.filter(m => m.mode === metricMode && m.score === metricScore);
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="8" style="color:#94a3b8;text-align:center">当前筛选暂无数据</td></tr>';
+    return;
+  }
+  tbody.innerHTML = rows.map(r => `
+    <tr>
+      <td><strong>${r.machine}</strong></td>
+      <td>${pct(r.AUC)}</td>
+      <td>${pct(r.AUCsource)}</td>
+      <td>${pct(r.AUCtarget)}</td>
+      <td>${pct(r.pAUC)}</td>
+      <td>${pct(r.precision)}</td>
+      <td>${pct(r.recall)}</td>
+      <td>${pct(r.F1)}</td>
+    </tr>
+  `).join('');
+}
+
+async function refresh() {
+  try {
+    const res = await fetch(`/api/status?epochs=${currentEpochs}`);
+    const d = await res.json();
+    latestData = d;
+
+    const badge = document.getElementById('statusBadge');
+    if (d.is_running) {
+      badge.className = 'badge badge-running';
+      badge.textContent = '训练运行中';
+    } else if (d.completed_machines === d.total_machines && d.total_machines > 0) {
+      badge.className = 'badge badge-complete';
+      badge.textContent = '已完成';
+    } else {
+      badge.className = 'badge badge-idle';
+      badge.textContent = '空闲';
+    }
+
+    document.getElementById('btnStart').disabled = d.any_runner_active || d.is_running;
+    document.getElementById('btnStop').disabled = !d.any_runner_active;
+
+    const reportLink = document.getElementById('staticReportLink');
+    if (d.has_static_report) {
+      reportLink.href = `/runs/${d.run_name}/visualizations/index.html`;
+      reportLink.style.display = 'inline';
+    } else {
+      reportLink.style.display = 'none';
+    }
+
+    document.getElementById('cardProgress').textContent = `${d.completed_machines} / ${d.total_machines}`;
+    const bar = document.getElementById('overallBar');
+    bar.style.width = `${(d.completed_machines / d.total_machines) * 100}%`;
+    bar.className = 'progress-fill' + (d.completed_machines === d.total_machines ? ' done' : '');
+    document.getElementById('cardRunName').textContent = `当前任务: ${d.run_name}`;
+
+    const r = d.resources || {};
+    document.getElementById('cardGpuUtil').textContent = r.gpu_utilization_pct !== null && r.gpu_utilization_pct !== undefined ? `${r.gpu_utilization_pct}%` : 'N/A';
+    document.getElementById('cardGpuInfo').textContent = `${r.gpu_name || 'GPU'} · ${r.gpu_memory_used_mib || 0}/${r.gpu_memory_total_mib || 0} MiB · ${r.gpu_power_w || 0}W`;
+
+    const g = d.summary && d.summary.global ? d.summary.global : null;
+    document.getElementById('cardDevScore').textContent = g && g.dev ? `${pct(g.dev.MSE?.official_score)} / ${pct(g.dev.MAHALA?.official_score)}` : '-';
+    document.getElementById('cardEvalScore').textContent = g && g.eval ? `${pct(g.eval.MSE?.official_score)} / ${pct(g.eval.MAHALA?.official_score)}` : '-';
+    document.getElementById('lastUpdated').textContent = new Date().toLocaleTimeString();
+
+    if (!selectedKey && d.machines.length) {
+      const activeM = d.machines.find(m => m.status === 'training' || m.status === 'scoring') || d.machines[0];
+      selectedKey = `${activeM.mode}/${activeM.machine}`;
+    }
+
+    const tbody = document.getElementById('machineTable');
+    tbody.innerHTML = d.machines.map(m => {
+      const key = `${m.mode}/${m.machine}`;
+      const cls = key === selectedKey ? 'selected' : '';
+      let bCls = 'badge-idle', bTxt = '等待';
+      if (m.status === 'complete') { bCls = 'badge-complete'; bTxt = '完成'; }
+      else if (m.status === 'training') { bCls = 'badge-running'; bTxt = '训练中'; }
+      else if (m.status === 'scoring') { bCls = 'badge-scoring'; bTxt = '评估中'; }
+      else if (m.status === 'partial') { bCls = 'badge-idle'; bTxt = '部分'; }
+      return `
+        <tr class="${cls}" onclick="selectMachine('${key}')">
+          <td>${m.mode}</td>
+          <td><strong>${m.machine}</strong></td>
+          <td><span class="badge ${bCls}">${bTxt}</span></td>
+          <td>${m.epochs} / ${m.target_epochs}</td>
+          <td>${fmt(m.latest_loss?.loss)}</td>
+          <td>${fmt(m.latest_loss?.val_loss)}</td>
+        </tr>
+      `;
+    }).join('');
+
+    const selMachine = d.machines.find(m => `${m.mode}/${m.machine}` === selectedKey) || d.machines[0];
+    drawChart(selMachine);
+    renderMetrics();
+
+    const logBox = document.getElementById('logBox');
+    logBox.textContent = d.log_tail || '暂无日志输出';
+    logBox.scrollTop = logBox.scrollHeight;
+  } catch (err) {
+    console.error(err);
+  }
+}
+
+function selectMachine(key) {
+  selectedKey = key;
+  if (latestData) {
+    const m = latestData.machines.find(x => `${x.mode}/${x.machine}` === key);
+    drawChart(m);
+    refresh();
+  }
+}
+
+async function startTrain() {
+  const epochs = Number(document.getElementById('inputEpochs').value) || 100;
+  const jobs = Number(document.getElementById('inputJobs').value) || 4;
+  const force = document.getElementById('inputForce').checked;
+  const res = await fetch('/api/train/start', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ epochs, jobs, force }),
+  });
+  if (!res.ok) {
+    const err = await res.json();
+    alert(err.detail || '启动失败');
+    return;
+  }
+  currentEpochs = epochs;
+  await fetchRuns();
+  document.getElementById('runSelect').value = currentEpochs;
+  await refresh();
+}
+
+async function stopTrain() {
+  const res = await fetch('/api/train/stop', { method: 'POST' });
+  if (!res.ok) {
+    const err = await res.json();
+    alert(err.detail || '停止失败');
+  }
+  await refresh();
+}
+
+(async function init() {
+  await fetchRuns();
+  await refresh();
+  setInterval(async () => {
+    await fetchRuns();
+    await refresh();
+  }, 3000);
+})();
+</script>
+</body>
+</html>

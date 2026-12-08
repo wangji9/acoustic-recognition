@@ -1,0 +1,7 @@
+root = "/mnt/disk_2T/wangji"
+
+[datasets]
+mimii = "MIMII/audio"
+mimii_due = "MIMII-DUE/audio"
+toyadmos = "ToyADMOS/audio"
+dcase2026_task2 = "DCASE2026-Task2/audio"

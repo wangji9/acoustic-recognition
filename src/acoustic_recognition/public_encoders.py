@@ -48,7 +48,7 @@ def encoder(name, device):
         model.load_state_dict(torch.load(path / "cnn14.pth", map_location="cpu", weights_only=True)["model"])
     elif name == "openbeats":
         from openbeats.model import OpenBeats
-        model = OpenBeats.from_pretrained(str(path), device=device).encoder
+        model = OpenBeats.from_pretrained(str(path / "ssl.pt"), device=device).encoder
     elif name == "muq":
         from muq import MuQ
         model = MuQ.from_pretrained(path)

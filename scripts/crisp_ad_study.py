@@ -95,7 +95,7 @@ def physical_controls():
         ("R6-Control-CyclicStereo-HarmonicTrajectory",[d5,e6,cyclic,harmonic],[6,3,3,1]),
     ):
         yield dict(name=name,members=members,weights=weights,normalization="iqr")
-    for policy in ("fixed","adaptive"):
+    for policy in ("fixed","adaptive","matched"):
         yield dict(name=f"R6-P4-BalancedFrequency-CyclicRoute-{policy}",members=[d5,views,cyclic],
                    weights=[2,1,1],normalization="iqr",method="route_"+policy,influence=.40)
 

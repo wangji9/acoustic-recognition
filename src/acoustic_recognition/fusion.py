@@ -49,7 +49,7 @@ def latest(root, name, seed, require_validation=False):
     raise FileNotFoundError(f"No completed inputs for {name}, seed {seed}, under {root}")
 
 
-def routed_scores(validation, test, weights, budget, adaptive, seed):
+def routed_scores(validation, test, weights, budget, policy, seed):
     """Replay a two-stage frequency/physical detector using archived independent branches."""
     cheap=weights[:-1]/weights[:-1].sum()
     def context(branches):
@@ -58,16 +58,18 @@ def routed_scores(validation, test, weights, budget, adaptive, seed):
         return coarse,np.stack((np.abs(coarse),disagreement,disagreement**2),axis=1)
     baseline,x=context(validation)
     score,xt=context(test)
-    if adaptive:
+    if policy in ("route_adaptive","route_matched"):
         target=np.log1p(np.abs(validation[-1]-baseline))
         router=Ridge(alpha=4).fit(x,target)
         trigger=np.quantile(router.predict(x),1-budget)
         val_mask=router.predict(x)>trigger
         test_mask=router.predict(xt)>trigger
-    else:
+    if policy!="route_adaptive":
         rng=np.random.default_rng(seed)
-        val_mask=rng.permutation(len(baseline))<round(budget*len(baseline))
-        test_mask=rng.permutation(len(score))<round(budget*len(score))
+        val_budget=int(val_mask.sum()) if policy=="route_matched" else round(budget*len(baseline))
+        test_budget=int(test_mask.sum()) if policy=="route_matched" else round(budget*len(score))
+        val_mask=rng.permutation(len(baseline))<val_budget
+        test_mask=rng.permutation(len(score))<test_budget
     baseline=np.where(val_mask,weights@validation,baseline)
     score=np.where(test_mask,weights@test,score)
     return score,baseline,test_mask
@@ -81,6 +83,7 @@ def fuse(run, members, method, progress, normalization="p95", fixed_weights=None
     references = [validation_scores(path / "validation_scores.csv") for path in members] if normalization != "p95" else []
     sections = sorted({key[:2] for key in tables[0]})
     predictions, metrics, parameters, validation_rows = [], [], [], []
+    routed=method in ("route_adaptive","route_fixed","route_matched")
     for index, (machine, section) in enumerate(sections, 1):
         normal = np.array([stats[machine, section] for stats in calibration])
         p95 = np.maximum(normal[:, 1], 1e-8)
@@ -95,7 +98,7 @@ def fuse(run, members, method, progress, normalization="p95", fixed_weights=None
             scales = list(zip(np.zeros(len(p95)), p95, strict=True))
         else:
             files = [bank[machine, section] for bank in references]
-            if method in ("bounded","positive","route_adaptive","route_fixed") and any(bank.keys()!=files[0].keys() for bank in files[1:]):
+            if (routed or method in ("bounded","positive")) and any(bank.keys()!=files[0].keys() for bank in files[1:]):
                 raise ValueError("Conditional fusion requires matched normal-validation clips")
             anchors = [np.array([bank[key] for key in sorted(bank)]) for bank in files]
             calibrated = [calibrate(branch, bank, normalization) for branch, bank in zip(raw, anchors, strict=True)]
@@ -105,9 +108,8 @@ def fuse(run, members, method, progress, normalization="p95", fixed_weights=None
         matched = normalization != "p95" and all(bank.keys()==files[0].keys() for bank in files[1:])
         if matched:
             validation = np.stack([calibrate(bank,bank,normalization)[0] for bank in anchors])
-        routed=method in ("route_adaptive","route_fixed")
         if routed:
-            scores,valid_score,selected=routed_scores(validation,normalized,weights,influence,method=="route_adaptive",seed)
+            scores,valid_score,selected=routed_scores(validation,normalized,weights,influence,method,seed)
         elif method in ("bounded", "positive"):
             gaps = validation[1:] - validation[0]
             caps[1:] = np.maximum(np.quantile(np.abs(gaps), 0.8, axis=1) * influence, 1e-8)
@@ -154,7 +156,7 @@ def fuse(run, members, method, progress, normalization="p95", fixed_weights=None
 
 
 def run_fusion(name, members, split, seed, *, method="equal", normalization="p95", weights=None, influence=1.0):
-    if method in ("bounded","positive","route_adaptive","route_fixed") and normalization == "p95":
+    if method in ("bounded","positive","route_adaptive","route_fixed","route_matched") and normalization == "p95":
         raise ValueError("Conditional fusion requires raw normal-validation scores")
     root = Path(os.getenv("ACOUSTIC_RUN_ROOT", "artifacts/research/runs")) / "dcase2026" / split
     members = [latest(root, member, seed, require_validation=normalization != "p95") for member in members]
@@ -188,7 +190,7 @@ def main():
     parser.add_argument("members", nargs="+")
     parser.add_argument("--split", required=True, choices=("dev", "eval"))
     parser.add_argument("--seed", required=True, type=int)
-    parser.add_argument("--method", choices=("equal", "relative_spread", "bounded", "positive","route_adaptive","route_fixed"), default="equal")
+    parser.add_argument("--method", choices=("equal", "relative_spread", "bounded", "positive","route_adaptive","route_fixed","route_matched"), default="equal")
     parser.add_argument("--normalization", choices=("p95", "zscore", "iqr", "quantile"), default="p95")
     parser.add_argument("--weights", nargs="+", type=float)
     parser.add_argument("--influence", type=float, default=1.0)

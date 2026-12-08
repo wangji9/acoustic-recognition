@@ -10,16 +10,37 @@ from statistics import mean, stdev
 import numpy as np
 
 from diagnose_frequency_fusion import BASELINE
+from acoustic_recognition.fusion import validation_scores
 from lab_data import METRICS
 from report_frequency_refinement import paired_change
 from report_six_directions import machine_metrics, read_rows, save, trainings
 from six_direction_study import SEEDS, completed
 
 
+def normal_thresholds(path):
+    saved = path / "validation_scores.csv"
+    if saved.is_file():
+        normal = validation_scores(saved)
+        return {key: np.quantile(list(values.values()), 0.95) for key, values in normal.items()}
+    # The matched fusions in this study use fixed weights and IQR calibration.
+    config = json.loads((path / "config.json").read_text())
+    members = {name: validation_scores(path.parent / name / "validation_scores.csv") for name in config["members"]}
+    normal = defaultdict(dict)
+    for row in read_rows(path / "calibration.csv"):
+        key = row["machine"], row["section"]
+        for file, score in members[row["member"]][key].items():
+            calibrated = (score - float(row["center"])) / float(row["scale"])
+            normal[key][file] = normal[key].get(file, 0.0) + float(row["weight"]) * calibrated
+    return {key: np.quantile(list(values.values()), 0.95) for key, values in normal.items()}
+
+
 def export(report):
     methods = [BASELINE, "D5-final-cosine-15"]
     for filename in ("frozen-eval.json", "conditions-frozen-eval.json"):
         methods.extend(json.loads((report / filename).read_text())["methods"])
+    transfer = report / "transfer-frozen-eval.json"
+    if transfer.is_file():
+        methods.extend(json.loads(transfer.read_text())["methods"])
     root = Path(os.environ["ACOUSTIC_RUN_ROOT"]) / "dcase2026"
     summary, machines, convergence, cases, domain_errors = [], [], [], [], []
     for split in ("dev", "eval"):
@@ -33,17 +54,15 @@ def export(report):
                 predictions = read_rows(path / "predictions.csv")
                 machines.extend({**context, **row} for row in machine_metrics(predictions))
                 convergence.extend({**context, **row} for row in trainings(path))
-                normal = defaultdict(list)
-                for row in read_rows(path / "validation_scores.csv"):
-                    normal[row["machine"]].append(float(row["score"]))
-                thresholds = {machine: np.quantile(values, 0.95) for machine, values in normal.items()}
+                thresholds = normal_thresholds(path)
                 for row in predictions:
                     machine, domain, label = row["machine"], row["domain"], int(row["label"])
-                    margin = float(row["score"]) - thresholds[machine]
+                    threshold = thresholds[machine, row["section"]]
+                    margin = float(row["score"]) - threshold
                     wrong = int((margin > 0) != bool(label))
                     grouped[machine, domain, label].append(wrong)
                     if wrong:
-                        cases.append({**context, **row, "normal_validation_p95": thresholds[machine],
+                        cases.append({**context, **row, "normal_validation_p95": threshold,
                                       "error": "miss" if label else "false_alarm"})
             for (machine, domain, label), errors in grouped.items():
                 domain_errors.append(dict(split=split, method=name, machine=machine, domain=domain, label=label,

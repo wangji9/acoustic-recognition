@@ -70,6 +70,7 @@ canvas { width: 100%; display: block; }
 .empty { color: var(--muted); background: #f5f8fa; border-radius: 6px; padding: 17px 13px; margin: 9px 0; }
 .right-rail { display: grid; gap: 13px; }
 .gpu-values { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+#gpuMode { margin-bottom: 8px; width: 100%; }
 .gpu-values div { display: grid; padding: 5px 8px; background: #f4f8fa; border-radius: 5px; }
 .gpu-values strong { font-size: 17px; font-variant-numeric: tabular-nums; }
 .gpu-values span { font-size: 11px; color: var(--muted); }
@@ -77,6 +78,8 @@ canvas { width: 100%; display: block; }
 .events li { padding: 5px 0 5px 8px; border-left: 2px solid #c6dcd7; margin-left: 2px; overflow-wrap: anywhere; }
 .events time { color: var(--muted); margin-right: 5px; font-variant-numeric: tabular-nums; }
 .outcomes, .paper { margin-top: 15px; }
+.distribution { margin-top: 14px; }
+#distributionPlot { height: 160px; }
 .scroll { overflow-x: auto; }
 table { width: 100%; text-align: left; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { padding: 7px 9px; text-align: right; white-space: nowrap; }

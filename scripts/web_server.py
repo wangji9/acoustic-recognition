@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, Response
@@ -142,8 +143,34 @@ def lab_run(key: str):
     raise HTTPException(status_code=404)
 
 
+@app.get("/api/lab/gpu")
+def lab_gpu(start: str, end: str):
+    return lab_data.gpu_history(GPU_HISTORY, start, end)
+
+
+@app.get("/api/lab/distribution")
+def lab_distribution(key: str, machine: str | None = None):
+    for meta, path in lab_items():
+        if meta["key"] == key:
+            return lab_data.distribution(path, machine)
+    raise HTTPException(status_code=404)
+
+
+@app.get("/api/lab/domains.tex")
+def lab_domain_export(key: str):
+    for meta, path in lab_items():
+        if meta["key"] == key:
+            rows = list(lab_data.saved_metrics(meta, path))
+            if rows:
+                return Response(lab_data.domain_latex(meta, rows), media_type="application/x-tex",
+                                headers={"Content-Disposition": 'attachment; filename="machine-scores.tex"'})
+            break
+    raise HTTPException(status_code=404)
+
+
 @app.get("/api/lab/table")
-def lab_table(dataset: str = "dcase2026", split: str = "dev", metric: str = "omega", format: str = "json"):
+def lab_table(dataset: Literal["dcase2026", "dcase2025", "mimii_due"] = "dcase2026",
+              split: Literal["dev", "eval"] = "dev", metric: str = "omega", format: str = "json"):
     if metric not in lab_data.METRICS:
         raise HTTPException(status_code=422, detail="Unknown metric")
     table = lab_data.paper_rows(lab_items(), dataset, split, metric)

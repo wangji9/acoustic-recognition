@@ -4,8 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>DCASE 声学实验台</title>
-  <link rel="stylesheet" href="/lab-ui/lab.css?v=1">
-  <script src="/lab-ui/lab.js?v=1" defer></script>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/lab-ui/lab.css?v=2">
+  <script src="/lab-ui/lab.js?v=2" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -56,6 +57,7 @@
       <aside class="right-rail">
         <section class="panel gpu">
           <div class="panel-head"><h2>GPU 遥测</h2><span id="gpuFresh" class="muted">每 3 秒采样</span></div>
+          <select id="gpuMode" aria-label="GPU 时间范围"><option value="live">实时遥测</option><option value="run">所选运行时段</option></select>
           <div class="gpu-values"><div><strong id="gpuPower">—</strong><span>功耗</span></div>
             <div><strong id="gpuTemp">—</strong><span>温度</span></div></div>
           <canvas id="gpuPlot" aria-label="GPU 利用率与显存占用时间线"></canvas>
@@ -68,8 +70,14 @@
       </aside>
     </div>
     <section class="panel outcomes">
-      <div class="panel-head"><div><h2>所选运行的评估结果</h2><p class="muted">机型、域与低误报表现</p></div></div>
+      <div class="panel-head"><div><h2>所选运行的评估结果</h2><p class="muted">机型、域与低误报表现</p></div>
+        <a class="button" id="domainExport" href="#" hidden>逐机型 LaTeX</a></div>
       <div id="runResults" class="scroll"></div>
+      <div id="distribution" class="distribution" hidden>
+        <div class="curve-head"><h3>异常分数分布</h3><select id="distributionMachine" aria-label="选择分数分布机型"></select></div>
+        <canvas id="distributionPlot" aria-label="正常与异常样本分数直方图"></canvas>
+        <div class="legend"><span>正常</span><span>异常</span><span>横轴为异常分数，纵轴为样本数</span></div>
+      </div>
     </section>
     <section id="paper" class="panel paper">
       <div class="panel-head"><div><h2>论文对比表</h2><p class="muted">跨种子均值 ± 样本标准差，单位为 %</p></div>

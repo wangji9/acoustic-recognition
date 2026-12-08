@@ -56,10 +56,17 @@ export PYTHONPATH="$PWD/src"
 
 每次运行写入 `runs/<dataset>/<split>/<UTC时间>_<experiment>_s<seed>/`，保留 `config.json`、`run.json`、`split_manifest.csv`、`predictions.csv`、`metrics.csv` 和 `summary.json`。神经训练另外保存 `history.csv`。改模型、前端、训练划分或者超参数时，在配置中用新的 `experiment` 标识并写 `note`。修改音频文件或特征提取实现后，使用新的特征缓存目录。重跑会新增运行目录，汇总采用同一配置名和种子的最新成功结果，并给出均值和样本标准差。
 
-局域网可打开[实验结果](http://10.206.58.217:13003/research)或[官方基线的历史监控](http://10.206.58.217:13003/)。在其他机器部署时运行：
+[实验台首页](http://10.206.58.217:13003/)每两秒读取运行事件和已写入的指标。可切换机型损失曲线、查看正常与异常分数分布、回放 GPU 采样，或下载论文表格。旧控制页在[原监控](http://10.206.58.217:13003/legacy)，原汇总页在[历史结果入口](http://10.206.58.217:13003/research)。
+
+运行目录中的 `events.jsonl` 保留训练特征、拟合、正常验证、测试评分、机型评估及结束事件。`progress.json` 保存当前阶段。冻结编码器和 kNN 记录实际的特征和验证过程，神经模型额外写入逐轮训练、验证损失。旧 ResNet 的共享损失曲线及两套机型指标在历史记录中可查阅。
+
+在其他机器部署时，以相同的 `ACOUSTIC_RUN_ROOT` 启动服务和 GPU 采样器。GPU 采样器只需启动一个实例。
 
 ```bash
+python scripts/lab_gpu.py "$ACOUSTIC_EXPERIMENT_HOME/logs/gpu" &
 PYTHONPATH="$PWD/src" python scripts/web_server.py --host 0.0.0.0 --port 13003
 ```
+
+[NoiseRef-AE 方法与实测消融](docs/noise-reference.md)。
 
 [历史官方 AE、训练监控与声学分析说明](docs/legacy-monitor.md)。

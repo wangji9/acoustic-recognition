@@ -36,6 +36,8 @@ const pct = value => value == null ? "—" : (100 * value).toFixed(2);
 let runs = [], samples = [], selected = null, detail = null;
 let chartSeries = [];
 let followActive = true;
+let followCurve = true;
+let runSamples = [], scoreDistribution = null, scoreRequest = "";
 let generation = 0;
 
 async function json(url) {
@@ -104,7 +106,13 @@ function gpuView() {
   put("gpuName", last.name);
   put("gpuPower", Math.round(last.power) + " W");
   put("gpuTemp", last.temp + " °C");
-  const rows = samples.filter(item => item.gpu === last.gpu)
+  const replay = byId("gpuMode").value === "run";
+  const drawSamples = replay ? runSamples : samples;
+  if (replay) {
+    const avg = drawSamples.reduce((sum, row) => sum + row.util, 0) / drawSamples.length;
+    put("gpuFresh", drawSamples.length ? "均值 " + avg.toFixed(1) + "%" : "此运行无历史采样");
+  }
+  const rows = drawSamples.filter(item => item.gpu === last.gpu)
     .map(item => ({...item, memory: 100 * item.used / item.total}));
   seriesPlot(byId("gpuPlot"), rows,
     [{key: "util", color: "#087763"}, {key: "memory", color: "#4669c6"}], [0, 100], row => time(row.time));
@@ -137,6 +145,7 @@ function runList() {
     button.append(title, subtitle);
     button.addEventListener("click", () => {
       followActive = false;
+      followCurve = true;
       selected = run.key;
       runList();
       refreshRun();
@@ -144,6 +153,65 @@ function runList() {
     container.append(button);
   }
   container.scrollTop = scroll;
+}
+
+function drawDistribution() {
+  if (!scoreDistribution?.bins.length) return;
+  const canvas = byId("distributionPlot");
+  const {width, height} = canvas.getBoundingClientRect();
+  if (!width || !height) return;
+  const dpi = window.devicePixelRatio || 1;
+  canvas.width = width * dpi;
+  canvas.height = height * dpi;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(dpi, dpi);
+  const bins = scoreDistribution.bins;
+  const max = Math.max(1, ...bins.flatMap(row => [row.normal, row.anomaly]));
+  const left = 35, bottom = height - 23, top = 12, band = (width - left - 12) / bins.length;
+  ctx.font = '11px "Segoe UI", sans-serif';
+  for (let i = 0; i < 4; i++) {
+    const y = top + (bottom - top) * i / 3;
+    ctx.fillStyle = "#536879";
+    ctx.fillText(String(Math.round(max * (1 - i / 3))), 3, y + 3);
+    ctx.strokeStyle = "#e6edf3";
+    ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(width - 12, y); ctx.stroke();
+  }
+  bins.forEach((row, i) => {
+    for (const [j, key, color] of [[0, "normal", "#087763"], [1, "anomaly", "#4669c6"]]) {
+      const h = (bottom - top) * row[key] / max;
+      ctx.fillStyle = color;
+      ctx.fillRect(left + band * (i + 0.1 + j * 0.42), bottom - h, band * 0.36, h);
+    }
+  });
+  ctx.fillStyle = "#536879";
+  const first = bins[0].left, last = bins.at(-1).left, high = last + (bins[1].left - first);
+  ctx.fillText(first.toPrecision(3), left, height - 4);
+  const label = high.toPrecision(3);
+  ctx.fillText(label, width - 12 - ctx.measureText(label).width, height - 4);
+}
+
+async function refreshDistribution(key, machine) {
+  const request = key + ":" + (machine || "");
+  if (request === scoreRequest) return;
+  scoreRequest = request;
+  const params = new URLSearchParams({key});
+  if (machine) params.set("machine", machine);
+  const data = await json("/api/lab/distribution?" + params);
+  if (key !== selected || request !== scoreRequest) return;
+  scoreDistribution = data;
+  const select = byId("distributionMachine");
+  select.replaceChildren(...data.machines.map(name => new Option(name, name)));
+  if (data.machine) select.value = data.machine;
+  byId("distribution").hidden = !data.bins.length;
+  drawDistribution();
+}
+
+async function refreshGpuReplay() {
+  if (byId("gpuMode").value !== "run") return gpuView();
+  const key = selected;
+  const [start, end] = detail?.time_window || [];
+  runSamples = start ? await json("/api/lab/gpu?" + new URLSearchParams({start, end})) : [];
+  if (key === selected) gpuView();
 }
 
 function lossView() {
@@ -231,20 +299,32 @@ async function refreshRun() {
   if (latest?.cached) phase += " · 缓存";
   put("phaseLabel", phase);
   const unit = {clip: "段", epoch: "轮", section: "组"}[latest?.unit] || "";
-  put("phaseCount", latest?.total ? latest.current + " / " + latest.total + " " + unit : "");
+  const section = latest?.section_total ? "组 " + latest.section_index + " / " + latest.section_total : "";
+  put("phaseCount", [section, latest?.total ? latest.current + " / " + latest.total + " " + unit : ""]
+    .filter(Boolean).join(" · "));
   byId("phaseProgress").value = run.status === "complete" ? 100 :
     latest?.total ? Math.min(100, 100 * latest.current / latest.total) : 0;
 
   const chooser = byId("curve");
   const old = chooser.value;
   const candidates = Object.keys(data.curves);
-  const current = [latest?.machine, latest?.section].join("/");
+  const current = [...(run.protocol === "legacy" && latest?.split ? [latest.split] : []),
+    latest?.machine, latest?.section].join("/");
   chooser.replaceChildren(...candidates.map(key => new Option(key, key)));
-  if (old && candidates.includes(old)) chooser.value = old;
-  else if (candidates.includes(current)) chooser.value = current;
+  if (followCurve && candidates.includes(current)) chooser.value = current;
+  else if (old && candidates.includes(old)) chooser.value = old;
   chooser.hidden = !candidates.length;
   lossView();
   runResults(data.metrics);
+  byId("domainExport").hidden = !data.metrics.length || run.status !== "complete";
+  byId("domainExport").href = "/api/lab/domains.tex?key=" + encodeURIComponent(key);
+  if (data.has_predictions) {
+    await refreshDistribution(key, byId("distributionMachine").value);
+  } else {
+    byId("distribution").hidden = true;
+    scoreRequest = "";
+  }
+  await refreshGpuReplay();
 
   const eventList = byId("events");
   eventList.replaceChildren();
@@ -351,7 +431,9 @@ async function refreshTable() {
 
 byId("search").addEventListener("input", runList);
 byId("scope").addEventListener("change", runList);
-byId("curve").addEventListener("change", lossView);
+byId("curve").addEventListener("change", () => { followCurve = false; lossView(); });
+byId("gpuMode").addEventListener("change", refreshGpuReplay);
+byId("distributionMachine").addEventListener("change", () => refreshDistribution(selected, byId("distributionMachine").value));
 for (const id of ["dataset", "split", "metric"]) byId(id).addEventListener("change", refreshTable);
 byId("lossPlot").addEventListener("pointermove", event => {
   const width = event.currentTarget.getBoundingClientRect().width;
@@ -360,7 +442,7 @@ byId("lossPlot").addEventListener("pointermove", event => {
   if (point) put("lossReadout", "第 " + point.epoch + " 轮 · "
     + point.train_loss.toPrecision(4) + " / " + point.validation_loss.toPrecision(4));
 });
-window.addEventListener("resize", () => { lossView(); gpuView(); });
+window.addEventListener("resize", () => { lossView(); gpuView(); drawDistribution(); });
 async function poll() {
   await refreshOverview();
   setTimeout(poll, 2000);

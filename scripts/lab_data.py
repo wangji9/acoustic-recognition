@@ -35,7 +35,11 @@ def jsonl(path, tail=None):
     return [json.loads(line) for line in lines if line.endswith("\n")]
 
 
-def gpu_history(directory):
+def gpu_history(directory, start=None, end=None):
+    if start:
+        files = sorted(directory.glob("*.jsonl"))
+        return [row for file in files if start[:10] <= file.stem <= end[:10]
+                for row in jsonl(file) if start[:19] <= row["time"][:19] <= end[:19]]
     files = sorted(directory.glob("*.jsonl"))[-2:]
     return [row for file in files for row in jsonl(file, 240)][-240:]
 
@@ -63,17 +67,23 @@ def catalog(run_root, official_root, legacy_root, lock_status, active_legacy):
                "protocol": "official", "note": "Official Dense AE with per-machine fitting and window-level validation."}, path
 
     for path in sorted(legacy_root.glob("*-e*")):
-        method, _, epochs = path.name.rpartition("-e")
+        method, _, tag = path.name.rpartition("-e")
+        epochs = tag.partition("-")[0]
         if method not in LEGACY_METHODS or not epochs.isdigit():
             continue
         complete = (path / "summary.json").is_file()
-        current = active_legacy == int(epochs)
+        recorded = read_json(path / "live-run.json", {})
+        status = recorded.get("status")
+        if status == "running" and not Path(f'/proc/{recorded["pid"]}').is_dir():
+            status = "interrupted"
+        current = active_legacy == int(epochs) and not complete
         note = ("Historical joint training used normal clips from both Dev and Eval machine types. "
                 "Scoring used cosine prototypes.") if method.startswith("resnet") else "Historical per-machine ConvAE-SE."
         yield {"key": f"legacy/{path.name}", "experiment": LEGACY_METHODS[method], "dataset": "dcase2026",
                "split": "joint" if method.startswith("resnet") else "dev / eval",
-               "epochs": int(epochs), "seed": None, "status": "running" if current else
-               "complete" if complete else "partial", "note": note,
+               "epochs": int(epochs), "seed": None, "status": status or ("running" if current else
+               "complete" if complete else "partial"), "note": note, "error": recorded.get("error"),
+               "progress": read_json(path / "progress.json"),
                "protocol": "joint" if method.startswith("resnet") else "legacy"}, path
 
 
@@ -95,8 +105,9 @@ def saved_metrics(meta, path):
 def lab_detail(meta, path, legacy_machines, legacy_name, active_official):
     curves, events = defaultdict(list), []
     metrics = []
-    if meta["protocol"] == "section":
-        events = jsonl(path / "events.jsonl")
+    events = jsonl(path / "events.jsonl")
+    actual_events = bool(events)
+    if meta["protocol"] == "section" or actual_events:
         old_history = read_csv(path / "history.csv") if not events else ()
         for row in old_history:
             key = f'{row["machine"]}/{row["section"]}'
@@ -104,9 +115,10 @@ def lab_detail(meta, path, legacy_machines, legacy_name, active_official):
                                 "validation_loss": float(row["validation_loss"])})
         for event in events:
             if event["phase"] == "epoch":
-                curves[f'{event["machine"]}/{event["section"]}'].append(event)
-            if event["phase"] == "evaluate":
-                metrics.append({**event, "split": meta["split"], "score": ""})
+                prefix = f'{event["split"]}/' if event.get("split") and meta["protocol"] == "legacy" else ""
+                curves[f'{prefix}{event["machine"]}/{event["section"]}'].append(event)
+            if event["phase"] == "evaluate" and all(key in event for key in METRICS[:3]):
+                metrics.append({"split": meta["split"], "score": "", **event})
     else:
         active = active_official(meta["epochs"]) if meta["protocol"] == "official" and meta["status"] == "running" else {}
         for mode, machine in legacy_machines():
@@ -130,8 +142,24 @@ def lab_detail(meta, path, legacy_machines, legacy_name, active_official):
                 break
     saved = list(saved_metrics(meta, path))
     return {"run": meta, "curves": curves, "events": events[-48:], "metrics": saved or metrics,
+            "time_window": [events[0]["time"], events[-1]["time"]] if actual_events else [],
             "has_predictions": (path / "predictions.csv").is_file(),
             "has_events": (path / "events.jsonl").is_file()}
+
+
+def distribution(path, machine=None):
+    rows = [row for row in read_csv(path / "predictions.csv")]
+    if not rows:
+        return {"machines": [], "bins": []}
+    machines = sorted({row["machine"] for row in rows})
+    machine = machine if machine in machines else machines[0]
+    scores = [(float(row["score"]), int(row["label"])) for row in rows if row["machine"] == machine]
+    low, high = min(score for score, _ in scores), max(score for score, _ in scores)
+    width = (high - low or 1) / 20
+    bins = [{"left": low + i * width, "normal": 0, "anomaly": 0} for i in range(20)]
+    for score, label in scores:
+        bins[min(19, int((score - low) / width))]["anomaly" if label else "normal"] += 1
+    return {"machine": machine, "machines": machines, "bins": bins}
 
 
 def value(rows, metric):
@@ -215,4 +243,21 @@ def table_latex(table):
                 values.append(r"\shortstack[r]{" + f'{cell["mean"]:.2f}' + r"\\"
                               + f'$\\pm {cell["std"]:.2f}$' + "}")
         lines.append(" & ".join([method, str(row["n"]), *values]) + newline)
+    return "\n".join([*lines, r"\bottomrule", r"\end{tabular}", r"\end{table*}", ""])
+
+
+def domain_latex(meta, rows):
+    method = meta["experiment"].replace("_", r"\_")
+    caption = f"Per-machine scores for {method} (\\%)."
+    if meta["protocol"] == "joint":
+        caption += " Historical joint training on normal data from Dev and Eval machine types."
+    newline = r" \\"
+    lines = ["% Requires booktabs from the AAAI Author Kit.", r"\begin{table*}[t]", r"\centering",
+             r"\caption{" + caption + "}", r"\small", r"\begin{tabular}{lllrrr}", r"\toprule",
+             r"Machine & Split & Scoring & \multicolumn{2}{c}{AUC} & pAUC" + newline,
+             r"\cmidrule(lr){4-5}", " & & & Source & Target & @ 0.1" + newline, r"\midrule"]
+    for row in rows:
+        values = [f'{row["machine"]} / {row["section"]}', row["split"], row.get("score") or "--",
+                  *[f'{100 * row[key]:.2f}' for key in METRICS[:3]]]
+        lines.append(" & ".join(values) + newline)
     return "\n".join([*lines, r"\bottomrule", r"\end{tabular}", r"\end{table*}", ""])

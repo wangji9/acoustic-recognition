@@ -46,6 +46,7 @@ FREQUENCY_REPORT = RESEARCH_RUNS.parent / "reports/aaai-frequency-refinement"
 FIVE_REPORT = RESEARCH_RUNS.parent / "reports/aaai-five-paradigms"
 DENSITY_REPORT = RESEARCH_RUNS.parent / "reports/aaai-recording-density"
 DEV_PARADIGMS = RESEARCH_RUNS.parent / "reports/aaai-dev-paradigms"
+GNL_REPORT = RESEARCH_RUNS.parent / "reports/aaai-gnl"
 
 for d in (WORK, DATASETS_ART, EXP_ART, SOTA_ART, LOGS_DIR):
     d.mkdir(parents=True, exist_ok=True)
@@ -148,6 +149,26 @@ def dev_iterations():
     return lab_iterations.snapshot(RESEARCH_RUNS / "dcase2026/dev", DEV_PARADIGMS)
 
 
+@app.get("/api/lab/gnl")
+def gnl_overview():
+    return {"transfer":list(lab_data.read_csv(GNL_REPORT/"transfer-summary.csv")),
+            "official":list(lab_data.read_csv(GNL_REPORT/"official-fusion-summary.csv")),
+            "official_machines":list(lab_data.read_csv(GNL_REPORT/"official-fusion-per-machine.csv")),
+            "gnl_eval":list(lab_data.read_csv(GNL_REPORT/"official-gnl-scores.csv")),
+            "splits":list(lab_data.read_csv(GNL_REPORT/"official-dataset-split.csv")),
+            "training":[{"run":p.parent.name,**lab_data.read_json(p,{})} for p in sorted(GNL_REPORT.glob("adapters/*/progress.json"))]}
+
+
+@app.get("/api/lab/gnl/{filename}")
+def gnl_export(filename: Literal["transfer-summary.csv","transfer-domains.csv","official-archives.csv",
+                                "official-dataset-split.csv","official-fusion-summary.csv","official-fusion-per-machine.csv",
+                                "official-fusion-seeds.csv","official-gnl-scores.csv","official-gnl-per-machine.csv"]):
+    path=GNL_REPORT/filename
+    if not path.is_file():
+        raise HTTPException(404)
+    return FileResponse(path,media_type="text/csv",filename=filename)
+
+
 @app.get("/api/lab/dev-spectra")
 def dev_spectra(machine: Literal["ToyCar", "ToyCarEmu", "bearingEmu", "fan", "gearboxEmu", "sliderEmu", "valveEmu"]="bearingEmu",
                domain: Literal["source","target"]="source", channel: Literal["0","1"]="0",
@@ -246,7 +267,7 @@ def lab_domain_export(key: str):
 @app.get("/api/lab/table")
 def lab_table(dataset: Literal["dcase2026", "dcase2025", "mimii_due"] = "dcase2026",
               split: Literal["dev", "eval"] = "dev", metric: str = "omega", format: str = "json",
-              study: Literal["all", "numbered", "temporal", "frequency", "five", "density", "dev_iterations","crisp"] = "all"):
+              study: Literal["all", "numbered", "temporal", "frequency", "five", "density", "dev_iterations","crisp","gnl"] = "all"):
     if metric not in lab_data.METRICS:
         raise HTTPException(status_code=422, detail="Unknown metric")
     table = lab_data.paper_rows(lab_items(), dataset, split, metric)
@@ -278,6 +299,8 @@ def lab_table(dataset: Literal["dcase2026", "dcase2025", "mimii_due"] = "dcase20
             methods={name for name in methods if name.startswith(prefixes)}|{
                 "NA-BEATs-DomainContrastive-FrequencyKNN","Fusion-NA-BEATs-CyclicStereo-Density"}
         table["rows"] = [row for row in table["rows"] if row["method"] in methods and split == "dev" and dataset == "dcase2026"]
+    if study=="gnl":
+        table["rows"]=[r for r in table["rows"] if r["method"].startswith("G1-") or r["method"]=="R6-NormalStability-CyclicStereo"]
     if format in ("csv", "tex"):
         body = lab_data.table_csv(table) if format == "csv" else lab_data.table_latex(table)
         return Response(body, media_type="text/csv" if format == "csv" else "application/x-tex",

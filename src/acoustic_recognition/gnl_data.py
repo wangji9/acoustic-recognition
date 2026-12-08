@@ -71,7 +71,7 @@ def save_cache(path,**values):
     pending.replace(path)
 
 
-def prepare_audio(data_root,cache,project,dataset,split,workers,cap=480):
+def prepare_audio(data_root,cache,project,dataset,split,workers,cap=480,frozen=None):
     official=labels_from_names(dataset,split,project)
     with ThreadPoolExecutor(workers) as pool:
         for section in sections(data_root,dataset,split):
@@ -87,8 +87,14 @@ def prepare_audio(data_root,cache,project,dataset,split,workers,cap=480):
                 training.extend(items if cap is None else sorted(rng.choice(items,min(len(items),cap),replace=False).tolist()))
             if not training or not section.test:
                 raise FileNotFoundError(f"{dataset}/{split}/{section.key} lacks released recordings")
-            train=np.stack(list(pool.map(audio_token,training)))
-            test=np.stack(list(pool.map(audio_token,section.test)))
+            if frozen is not None:
+                location=frozen/dataset/split/"beats_segments"
+                offsets={p:i for i,p in enumerate(section.train)}
+                train=np.load(location/(section.key+"-train.npy"),mmap_mode="r")[[offsets[p] for p in training]]
+                test=np.load(location/(section.key+"-test.npy"),mmap_mode="r")
+            else:
+                train=np.stack(list(pool.map(audio_token,training)))
+                test=np.stack(list(pool.map(audio_token,section.test)))
             annotations=[official[section.machine,p.name] if split=="eval" else filename_label(p.name)
                          for p in section.test]
             save_cache(path,train=train,test=test,y=[y for _,y in annotations],domain=[g for g,_ in annotations],
@@ -134,8 +140,11 @@ def vibration_cohorts(root):
     normal=(97,98,99,100)
     faults=(105,118,130,169,185,197,209,222,234)
     for load,number in enumerate(normal):
+        ids_to_read=(number,*(i+load for i in faults))
+        if not all((directory/f"{record}.mat").exists() for record in ids_to_read):
+            continue
         records=[]
-        for record in (number,*(i+load for i in faults)):
+        for record in ids_to_read:
             values=loadmat(directory/f"{record}.mat")
             sensors=[]
             for kind in ("DE","FE"):
@@ -150,7 +159,7 @@ def vibration_cohorts(root):
                     signal=resample_poly(signal,1,4)
                 sensors.append(signal)
             data=np.stack([x[:min(map(len,sensors))] for x in sensors])
-            width=4096
+            width=2048
             frames=data[:,:data.shape[-1]//width*width].reshape(2,-1,width).transpose(1,0,2)
             tokens=signal_tokens(frames.reshape(-1,width)).reshape(len(frames),2,8,-1)
             records.append((tokens,np.array([f"{record}.mat:{i*width}" for i in range(len(tokens))])))
@@ -169,6 +178,8 @@ def vibration_cohorts(root):
 def telemetry_cohorts(root):
     directory=root/"SMD"
     for path in sorted((directory/"train").glob("machine-*.txt")):
+        if not (directory/"test"/path.name).is_file() or not (directory/"test_label"/path.name).is_file():
+            continue
         width=128
         def prepare(values):
             count=len(values)//width

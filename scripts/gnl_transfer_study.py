@@ -76,7 +76,8 @@ def dataset_map(cache,root,datasets,seed):
         else:
             dataset,split=name.split(":")
             if name=="dcase2026:eval":
-                yield from pooled_eval_cohorts(cache.parent/"gnl-official",seed)
+                path=cache if cache.name=="gnl-beats" else cache.parent/"gnl-official"
+                yield from pooled_eval_cohorts(path,seed)
                 continue
             for c in audio_cohorts(cache,dataset,split,seed):
                 if name!="dcase2026:dev" or c.name.endswith("/target"):
@@ -88,8 +89,9 @@ def training_domains(cache,seed):
     return [c for c in audio_cohorts(cache,"dcase2026","dev",seed,sensor=0) if c.name.endswith("/source")]
 
 
-def get_adapter(output,source,mode,seed,device,epochs):
-    group=output/"adapters"/f"{mode}-s{seed}"
+def get_adapter(output,source,mode,seed,device,epochs,frontend):
+    key=mode if frontend=="signal" else frontend+"-"+mode
+    group=output/"adapters"/f"{key}-s{seed}"
     group.mkdir(parents=True,exist_ok=True)
     pooled=np.concatenate([c.train for c in source])
     if mode in ("knn","mahalanobis","geometry","geometry-position"):
@@ -113,12 +115,13 @@ def get_adapter(output,source,mode,seed,device,epochs):
     return model,mean,scale
 
 
-def run(output,source,targets,mode,seed,device,epochs,phase):
+def run(output,source,targets,mode,seed,device,epochs,phase,frontend):
     folder=output/"runs"/phase/f"{mode}-s{seed}"
     folder.mkdir(parents=True,exist_ok=True)
     if (folder/"complete").exists():
         return
-    model,mean,scale=get_adapter(output,source,mode,seed,device,epochs)
+    model,mean,scale=get_adapter(output,source,mode,seed,device,epochs,frontend)
+    name=mode if frontend=="signal" else frontend+"-"+mode
     encode=lambda x:gnl.embed(x,model,mean,scale,device)
     origin,ogr=encode(np.concatenate([c.train[:220] for c in source]))
     source_cal,scgr=encode(np.concatenate([c.calibration[:80] for c in source]))
@@ -175,7 +178,7 @@ def run(output,source,targets,mode,seed,device,epochs,phase):
             measured_seconds=perf_counter()-start
             budget="full" if shot<0 else str(shot)
             for policy,pval in controls.items():
-                measurements.append(dict(dataset=cohort.dataset,domain=cohort.name,method=mode,seed=seed,shots=budget,
+                measurements.append(dict(dataset=cohort.dataset,domain=cohort.name,method=name,seed=seed,shots=budget,
                     fit_clips=len(indices),calibration_clips=len(normal_cal),test_clips=len(z),policy=policy,
                     seconds=measured_seconds,**metrics(cohort.labels,anomaly,pval)))
             for file,label,s,p0,p1,p2 in zip(cohort.ids,cohort.labels,anomaly,p_source,p_weighted,p_target,strict=True):
@@ -186,7 +189,7 @@ def run(output,source,targets,mode,seed,device,epochs,phase):
                 machine,section=cohort.name.rsplit("-",1)
                 rows=[dict(label=int(y),score=float(s),domain=d) for y,s,d in
                       zip(cohort.labels,anomaly,cohort.test_domains,strict=True)]
-                official.append(dict(machine=machine,section=section,method=mode,seed=seed,shots=budget,
+                official.append(dict(machine=machine,section=section,method=name,seed=seed,shots=budget,
                                      clips=len(anomaly),**dcase_metrics(rows,"dcase")))
             for role,ids in (("support",cohort.train_ids[indices]),("calibration",cohort.calibration_ids[normal_cal])):
                 membership.extend(dict(dataset=cohort.dataset,domain=cohort.name,shots=budget,role=role,file=file) for file in ids)
@@ -195,6 +198,20 @@ def run(output,source,targets,mode,seed,device,epochs,phase):
             save(folder/(name+".csv"),rows)
     (folder/"complete").write_text("complete\n")
     print(f"Completed {phase} {mode} seed {seed} across {len(targets)} test domains",flush=True)
+
+
+def reduce_beats(source,targets,device,seed):
+    """Fit one compact audio adapter projection on source normals only."""
+    torch.manual_seed(seed)
+    source_frames=np.concatenate([c.train[:90].reshape(-1,c.train.shape[-1]) for c in source])
+    data=torch.as_tensor(source_frames,device=device)
+    center=data.mean(0)
+    _,values,basis=torch.pca_lowrank(data-center,q=56,center=False,niter=3)
+    basis=basis[:,:48]/values[:48].clamp_min(.05).pow(.2)
+    for cohort in source+targets:
+        for field in ("train","calibration","test"):
+            values=torch.as_tensor(getattr(cohort,field),device=device)
+            setattr(cohort,field,((values-center)@basis).cpu().numpy())
 
 
 def aggregate(output):
@@ -253,13 +270,16 @@ if __name__=="__main__":
     p.add_argument("--seeds",nargs="+",type=int,default=SEEDS)
     p.add_argument("--epochs",type=int,default=64)
     p.add_argument("--device",default="cuda")
+    p.add_argument("--frontend",choices=("signal","beats"),default="signal")
     args=p.parse_args()
-    cache=Path(os.environ["ACOUSTIC_FEATURE_CACHE"])/"gnl"
+    cache=Path(os.environ["ACOUSTIC_FEATURE_CACHE"])/("gnl" if args.frontend=="signal" else "gnl-beats")
     root=Path(os.environ["ACOUSTIC_DATA_ROOT"])
     torch.set_num_threads(2)
     for seed in args.seeds:
         source=training_domains(cache,seed)
         targets=list(dataset_map(cache,root,args.datasets,seed))
+        if args.frontend=="beats":
+            reduce_beats(source,targets,args.device,seed)
         for mode in args.modes:
-            run(args.output,source,targets,mode,seed,args.device,args.epochs,args.phase)
+            run(args.output,source,targets,mode,seed,args.device,args.epochs,args.phase,args.frontend)
             aggregate(args.output)

@@ -9,6 +9,7 @@
   <script src="/lab-ui/lab.js?v=18" defer></script>
   <script src="/lab-ui/dev-iterations.js?v=5" defer></script>
   <link rel="stylesheet" href="/lab-ui/dev-iterations.css">
+  <script src="/lab-ui/gnl-dashboard.js" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -17,6 +18,7 @@
       <a href="#live">实时实验</a>
       <a href="#iterations">Dev 迭代</a>
       <a href="#diagnostics">跨域诊断</a>
+      <a href="#gnl">迁移与官方评估</a>
       <a href="#spectra">频谱诊断</a>
       <a href="#paper">论文结果</a>
       <a href="/legacy">原监控</a>
@@ -102,6 +104,19 @@
         <button id="specLoad" type="button">查看诊断</button>
       </div>
       <div id="specStatus" role="status"></div><div id="specCases"></div><div id="specTrace"></div><div id="specFigures"></div>
+    </section>
+    <section id="gnl" class="panel paper">
+      <div class="panel-head"><h2>跨设备迁移与 DCASE 官方评估</h2><div class="actions">
+        <a class="button" href="/api/lab/gnl/official-archives.csv">官方数据清单</a>
+        <a class="button" href="/api/lab/gnl/official-fusion-per-machine.csv">官方逐机型 CSV</a>
+        <a class="button" href="/api/lab/gnl/transfer-domains.csv">迁移逐域 CSV</a></div></div>
+      <div id="gnlOfficial" class="scroll"></div>
+      <details><summary>训练、验证和测试文件划分</summary><div id="gnlSplits" class="scroll"></div></details>
+      <div class="filters"><label>数据集 <select id="gnlDataset"></select></label>
+        <label>正常样本预算 <select id="gnlBudget"><option value="0">零样本</option><option>5</option><option>20</option><option value="full">全量</option></select></label>
+        <label>校准 <select id="gnlPolicy"><option value="source">源域</option><option value="target">目标域</option><option value="covariate">协变量加权</option></select></label></div>
+      <div id="gnlTransfer" class="scroll"></div>
+      <details><summary>共享编码器训练记录</summary><div id="gnlProgress" class="scroll"></div></details>
     </section>
     <section id="paper" class="panel paper">
       <div class="panel-head"><div><h2>论文对比表</h2><p class="muted">跨种子均值 ± 样本标准差，单位为 %</p></div>

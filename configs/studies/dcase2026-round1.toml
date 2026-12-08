@@ -1,0 +1,30 @@
+seeds = [42, 13711, 2026]
+
+[eval]
+# Independent groups let each encoder's first job populate its shared cache.
+groups = [
+  ["na-beats-bands-mean", "na-beats-bands-rdp4", "na-beats-masked-context", "na-beats-condition-adapter"],
+  ["na-dasheng-prototype", "na-eat-prototype", "na-beats-density", "na-beats-shrinkage"],
+  ["audiomosaic-prototype"],
+  ["sslam-prototype"],
+]
+
+[[fusion]]
+name = "fusion-bands-dasheng-eat-equal"
+method = "equal"
+members = ["na-beats-bands-mean", "na-dasheng-prototype", "na-eat-prototype"]
+
+[[fusion]]
+name = "fusion-bands-dasheng-eat-spread"
+method = "relative_spread"
+members = ["na-beats-bands-mean", "na-dasheng-prototype", "na-eat-prototype"]
+
+[[fusion]]
+name = "fusion-bands-dasheng-mosaic"
+method = "relative_spread"
+members = ["na-beats-bands-rdp4", "na-dasheng-prototype", "audiomosaic-prototype"]
+
+[[fusion]]
+name = "fusion-bands-dasheng-masked"
+method = "relative_spread"
+members = ["na-beats-bands-mean", "na-dasheng-prototype", "na-beats-masked-context"]

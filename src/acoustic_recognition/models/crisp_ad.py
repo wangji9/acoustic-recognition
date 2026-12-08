@@ -33,6 +33,7 @@ class RelativeContext(nn.Module):
         self.far_reliability = nn.Linear(7,1)
         self.expert_effect = nn.Linear(3*width,6)
         self.expert_router = nn.Linear(width,6)
+        self.mechanical_router=nn.Linear(width,6)
         self.relation = nn.Parameter(torch.zeros(3))
 
     def encode(self,x):
@@ -155,7 +156,8 @@ def objective(model,batch,anchors,config,generator=None,language=None):
         pred=model.language(clean["machine"].mean((1,2))).log_softmax(-1)
         loss=loss+.25*F.kl_div(pred,language,reduction="batchmean")
     if config.get("pair_rank"):
-        faulty,mask=mechanics(batch,width,generator,config.get("effect_family"))
+        router=model.mechanical_router if config.get("learn_mechanical_mix") else None
+        faulty,mask=mechanics(batch,width,generator,config.get("effect_family"),router)
         synthetic=model(faulty,anchors)
         synthetic_env=model(environment(faulty,width,generator),anchors)
         # One-dimensional logit estimates the conditional H1/H0 density ratio on matched synthetic pairs.
@@ -163,7 +165,10 @@ def objective(model,batch,anchors,config,generator=None,language=None):
         loss=loss+F.softplus(.35-score).mean()
         loss=loss+.35*(F.softplus(clean["effect"]).mean()+F.softplus(-synthetic["effect"][mask]).mean())
         loss=loss+.20*F.smooth_l1_loss(synthetic["effect"],synthetic_env["effect"])
-        loss=loss+.15*F.smooth_l1_loss(synthetic["effect"][~mask],clean["effect"][~mask])
+        # Sparse templates can cover the full grid when mixed, so normalize masked loss by its support.
+        unchanged=(~mask).float()
+        local=F.smooth_l1_loss(synthetic["effect"],clean["effect"],reduction="none")
+        loss=loss+.15*(local*unchanged).sum()/unchanged.sum().clamp_min(1)
         if config.get("hard_normal"):
             hard=pool(nuisance["effect"])
             loss=loss+.25*F.softplus(.35+hard-pool(synthetic_env["effect"])).mean()

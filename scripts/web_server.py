@@ -272,7 +272,7 @@ def lab_table(dataset: Literal["dcase2026", "dcase2025", "mimii_due"] = "dcase20
         methods = set(lab_iterations.PREVIOUS) | {f.stem for f in (DEV_PARADIGMS / "configs").glob("*.toml")}
         if study=="crisp":
             prefixes=("R0-","R1-","R1f-","R1tf-","R2-","R2f-","R3-","R3a-","R4-","R4a-","R5-","R6-",
-                      "U1-","U2-","U3-","U4-","U5-","U5d-","U6-","P2-NA-BEATs-ConditionalFlowDiff",
+                      "U1-","U2-","U3-","U4-","U5-","U5d-","U5m-","U6-","P2-NA-BEATs-ConditionalFlowDiff",
                       "P3-CRISP-","P4-CRISP-","P5-NA-BEATs-ConditionalBandManifold",
                       "P5-NA-BEATs-DomainStabilityWeightedBands")
             methods={name for name in methods if name.startswith(prefixes)}|{

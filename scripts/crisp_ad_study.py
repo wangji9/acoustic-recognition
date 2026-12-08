@@ -47,6 +47,7 @@ def variants():
     yield "U4-P4-CRISP-AD-GatedEvidenceRouting",dict(gated,routing="adaptive",route_budget=.4)
     yield "U5-P5-CRISP-AD-SelectivePairedManifold",gated
     yield "U5d-P5-CRISP-AD-SelectivePairwiseDistillation",dict(gated,rank_distill=True)
+    yield "U5m-P5-CRISP-AD-MechanicalResidualMoE",dict(gated,learn_mechanical_mix=True)
     yield "U6-CRISP-AD-ValidationPairwiseWeights",dict(gated,learn_score_weights=True)
     for target in (False,True):
         name="P5-NA-BEATs-ConditionalBandManifold-"+("TargetShrinkage" if target else "Shared")
@@ -113,7 +114,7 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report",type=Path)
     parser.add_argument("--workers",type=int,default=5)
-    parser.add_argument("--stage",choices=("context","pairing","structured","generative","routing","fusion","refinement","manifold","complements","controls","weighting"),required=True)
+    parser.add_argument("--stage",choices=("context","pairing","structured","generative","routing","fusion","refinement","manifold","complements","controls","weighting","mechanics"),required=True)
     args=parser.parse_args()
     root=Path(os.environ["ACOUSTIC_RUN_ROOT"])/"dcase2026/dev"
     if args.stage in ("fusion","complements","controls"):
@@ -123,8 +124,8 @@ if __name__=="__main__":
         fusions(root,specs)
     else:
         prefixes={"context":("R0","R1","R2"),"pairing":("R3",),"structured":("R4","R5","P3"),
-                  "generative":("P2",),"routing":("P4",),"refinement":("U1","U2","U3","U4","U5"),
-                  "weighting":("U6",),"manifold":("P5-",)}[args.stage]
+                  "generative":("P2",),"routing":("P4",),"refinement":("U1","U2","U3","U4","U5-","U5d"),
+                  "weighting":("U6",),"manifold":("P5-",),"mechanics":("U5m",)}[args.stage]
         device="cpu" if args.stage=="manifold" else "cuda"
         fits(root,configs(args.report,[(n,c) for n,c in variants() if n.startswith(prefixes)]),args.workers,device)
     publish(root,args.report)

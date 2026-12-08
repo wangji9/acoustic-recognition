@@ -30,7 +30,7 @@ def compress(features):
     return encoder, far_difference, acoustic_views
 
 
-def mechanics(x, width, generator=None, family=None):
+def mechanics(x, width, generator=None, family=None, router=None):
     """Counterfactual normal/synthetic pairs with a localized structured change."""
     n,t,b,d = x.shape
     device=x.device
@@ -49,21 +49,22 @@ def mechanics(x, width, generator=None, family=None):
         (freq==((center+1)%b)).float()-(freq==center).float(),
         torch.zeros((n,t,b,1),device=device))[:6]
     masks=torch.stack(band_stencils,dim=1)
-    if isinstance(selected,int):
-        effect=masks[:,selected]
-    else:
-        effect=masks[torch.arange(n,device=device),selected.flatten()]
     modulation=torch.arange(13,device=device)[None,None,None,:]
     shapes=torch.stack(torch.broadcast_tensors(
         .4+modulation/13, .4+(modulation%3==0).float(), .4+((modulation%4)==1).float(),
         .3+(modulation<=2).float(), .35+modulation/10,
         torch.ones_like(modulation,dtype=x.dtype)),dim=1)
-    if isinstance(selected,int):
-        shape=shapes[:,selected]
-    else:
-        shape=shapes.expand(n,-1,-1,-1,-1)[torch.arange(n,device=device),selected.flatten()]
     intensity=.25+1.00*torch.rand((n,1,1,1),device=device,generator=generator)
-    near=effect*shape*intensity
+    templates=masks*shapes*intensity[:,None]
+    selected=torch.full((n,),selected,device=device) if isinstance(selected,int) else selected.flatten()
+    index=torch.arange(n,device=device)
+    effect=masks[index,selected]
+    near=templates[index,selected]
+    if router is not None:
+        logits=router(x[...,:width].mean((1,2)))
+        active=.65*F.one_hot(selected,6)+.35*logits.softmax(-1)
+        near=(templates*active[:,:,None,None,None]).sum(1)
+        effect=near.abs().amax(-1,keepdim=True)
     delta=F.pad(torch.cat((near,near*.60),dim=-1),(width,d-width-26))
     return x+delta, effect[...,0].abs()>0
 

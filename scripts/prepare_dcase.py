@@ -24,10 +24,13 @@ def prepare(url, destination):
         return
     if not archive.exists():
         partial = archive.with_suffix(".zip.part")
+        download_url = f"{url}?download=1"
+        if partial.exists():
+            download_url += f"&resume={partial.stat().st_size}"
         print(f"Downloading {name}", flush=True)
         subprocess.run(["curl", "-fLsS", "--connect-timeout", "25", "--speed-limit", "1024",
-                        "--speed-time", "90", "--retry", "4", "-C", "-", "-o", str(partial),
-                        f"{url}?download=1"], check=True)
+                        "--speed-time", "90", "--retry", "4", "--retry-all-errors",
+                        "-C", "-", "-o", str(partial), download_url], check=True)
         partial.replace(archive)
     print(f"Extracting {name}", flush=True)
     with ZipFile(archive) as source:

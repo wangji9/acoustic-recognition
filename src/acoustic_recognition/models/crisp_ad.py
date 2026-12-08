@@ -1,0 +1,223 @@
+"""Relative-context, counterfactual and domain-structured acoustic scoring."""
+
+import math
+
+import numpy as np
+import torch
+from torch import nn
+from torch.nn import functional as F
+from sklearn.cluster import KMeans
+
+from ..early_stopping import EarlyStopping
+from .mechanical_evidence import compress, environment, mechanics
+
+
+class RelativeContext(nn.Module):
+    def __init__(self, width, context):
+        super().__init__()
+        self.context = context
+        self.machine = nn.Linear(width+13,width)
+        self.environment = nn.Linear(width+13+6,width)
+        self.query = nn.Linear(width,width)
+        self.keys = nn.Linear(width,width)
+        self.values = nn.Linear(width,width)
+        self.context_output = nn.Sequential(nn.LayerNorm(width),nn.Linear(width,width))
+        self.background = nn.Linear(width,width)
+        self.decoder = nn.Sequential(nn.Linear(3*width,width),nn.SiLU(),nn.Linear(width,width))
+        self.effect = nn.Sequential(nn.Linear(3*width,width),nn.SiLU(),nn.Linear(width,1))
+        self.concepts = nn.Linear(width,6)
+        self.relation = nn.Parameter(torch.zeros(3))
+
+    def encode(self,x):
+        width=self.query.in_features
+        z, delta, acoustic=x.split((width,width,38),dim=-1)
+        machine=F.layer_norm(self.machine(torch.cat((z,acoustic[...,:13]),-1)),(width,))
+        env=self.environment(torch.cat((delta,acoustic[...,13:26],acoustic[...,32:]),-1))
+        return z, machine, env
+
+    def forward(self,x,anchors):
+        z, machine, env = self.encode(x)
+        n,t,b,width=machine.shape
+        flat=machine.flatten(1,2)
+        index=torch.arange(t*b,device=x.device)
+        time,band=index//b,index%b
+        neighbor_time=((time[:,None]-time).abs()==1)&(band[:,None]==band)
+        neighbor_band=((band[:,None]-band).abs()==1)&(time[:,None]==time)
+        reference=anchors[None].expand(n,-1,-1)
+        mask=torch.ones((t*b,t*b),device=x.device,dtype=torch.bool)
+        bias=torch.zeros_like(mask,dtype=x.dtype)
+        if self.context!="none" and self.context!="freq":
+            mask &= ~neighbor_time
+            bias = bias + neighbor_time*self.relation[0]
+        if self.context in ("freq","dual","both"):
+            mask &= ~neighbor_band
+            bias = bias + neighbor_band*self.relation[1]
+        if self.context=="dual":
+            context=torch.cat((flat,env.flatten(1,2),reference),dim=1)
+            bias=torch.cat((bias.masked_fill(mask,-torch.inf),
+                            torch.eye(t*b,device=x.device).mul(self.relation[2]).masked_fill(~torch.eye(t*b,device=x.device,dtype=torch.bool),-torch.inf),
+                            bias.new_zeros((t*b,reference.size(1)))),dim=1)
+        else:
+            context=torch.cat((flat,reference),dim=1)
+            bias=torch.cat((bias.masked_fill(mask,-torch.inf),bias.new_zeros((t*b,reference.size(1)))),dim=1)
+        attention=F.scaled_dot_product_attention(self.query(flat)[:,None],self.keys(context)[:,None],
+                                                   self.values(context)[:,None],attn_mask=bias)
+        expected=self.context_output(attention.squeeze(1).reshape(n,t,b,width))
+        state=expected.mean(1,keepdim=True)
+        environmental=env if self.context=="dual" else torch.zeros_like(env)
+        counterfactual=self.decoder(torch.cat((expected,environmental,state*environmental),-1))
+        background=self.background(environmental)
+        reference_dist=(z-expected).square().mean(-1)
+        background_dist=(z-background).square().mean(-1)
+        gap=reference_dist-(z-(z.sum(1,keepdim=True)-z)/(t-1)).square().mean(-1)
+        concept=(self.concepts(machine)-x[...,2*width+26:2*width+32]).square().mean(-1)
+        result=dict(context=reference_dist,relative=reference_dist-.25*background_dist,
+                    counterfactual=(z-counterfactual).square().mean(-1),
+                    effect=self.effect(torch.cat((machine,expected,machine-expected),-1)).squeeze(-1),
+                    gap=gap,concept=concept,machine=machine,env=env,expected=expected)
+        return result
+
+
+def prepare(features,state,device):
+    z,delta,measured = compress(torch.as_tensor(features,device=device))
+    basis,center,scale,loc,spread=(state[k].to(device) for k in ("basis","center","scale","location","spread"))
+    return torch.cat(((z-center)@basis/scale,delta@basis/scale,(measured-loc)/spread),-1).clamp(-10,10)
+
+
+def pool(t):
+    return .75*t.mean((1,2))+.25*t.flatten(1).topk(4,dim=1).values.mean(1)
+
+
+def learn_manifold(tokens,groups,count,seed):
+    data=tokens.mean((1,2))
+    model=KMeans(n_clusters=count,n_init=4,random_state=seed).fit(data.cpu().numpy())
+    centers=torch.as_tensor(model.cluster_centers_,device=data.device)
+    ids=torch.as_tensor(model.labels_,device=data.device)
+    base=data.var(0,unbiased=False).clamp_min(.02)
+    shifts,scales=[],[]
+    for i,center in enumerate(centers):
+        group=(ids==i)
+        scales.append(.55*(data[group]-center).square().mean(0)+.45*base)
+        shift=(data[group & groups]-center).sum(0)/(float((group & groups).sum())+4)
+        shifts.append(shift)
+    scales=torch.stack(scales)
+    return dict(centers=centers, scales=scales, shift=torch.stack(shifts))
+
+
+def manifold_distance(z,state,global_only=False):
+    centers=state["centers"]
+    scales=state["scales"]
+    center=centers.mean(0,keepdim=True) if global_only else torch.cat((centers,centers+state["shift"]))
+    scale=scales.mean(0,keepdim=True) if global_only else scales.repeat(2,1)
+    return ((z.mean((1,2))[:,None]-center).square()/scale).mean(-1).amin(-1)
+
+
+def columns(result, state, config):
+    context=pool(result["relative"])
+    counterfactual=pool(result["counterfactual"])
+    effect=pool(result["effect"])
+    manifold=manifold_distance(result["machine"],state,config.get("global_only",False))
+    return torch.stack((context,counterfactual,effect,manifold,pool(result["gap"]),pool(result["concept"])),dim=1)
+
+
+def objective(model,batch,anchors,config,generator=None):
+    width=config["adapter_width"]
+    env=environment(batch,width,generator)
+    clean, nuisance=model(batch,anchors),model(env,anchors)
+    loss=clean["context"].mean()+.6*clean["counterfactual"].mean()
+    loss=loss+.4*F.smooth_l1_loss(clean["expected"],nuisance["expected"])
+    if config.get("concept_supervision"):
+        loss=loss+.5*clean["concept"].mean()
+    if config.get("pair_rank"):
+        faulty,mask=mechanics(batch,width,generator,config.get("effect_family"))
+        synthetic=model(faulty,anchors)
+        synthetic_env=model(environment(faulty,width,generator),anchors)
+        # One-dimensional logit estimates the conditional H1/H0 density ratio on matched synthetic pairs.
+        score=pool(synthetic["effect"])-pool(clean["effect"])
+        loss=loss+F.softplus(.35-score).mean()
+        loss=loss+.35*(F.softplus(clean["effect"]).mean()+F.softplus(-synthetic["effect"][mask]).mean())
+        loss=loss+.20*F.smooth_l1_loss(synthetic["effect"],synthetic_env["effect"])
+        loss=loss+.15*F.smooth_l1_loss(synthetic["effect"][~mask],clean["effect"][~mask])
+    if config.get("structured"):
+        near=(clean["machine"]-nuisance["machine"]).square().mean()
+        spread=clean["machine"].mean((1,2)).std(0).mean()
+        loss=loss+.15*near+.1*F.relu(.3-spread)
+    return loss
+
+
+@torch.no_grad()
+def evaluate(model,data,anchors,group,config):
+    hidden=torch.cat([model.encode(x)[1] for x in data.split(64)])
+    return learn_manifold(hidden,group,config["prototypes"],config["seed"])
+
+
+def fit(features,train,val,domains,config,device,on_epoch,on_validate,on_train):
+    torch.manual_seed(config["seed"])
+    width=config["adapter_width"]
+    encoder,_,measured=compress(torch.as_tensor(features[train],device=device))
+    vector=encoder.flatten(0,2)
+    center=vector.mean(0)
+    _,values,basis=torch.pca_lowrank(vector-center,q=width+4,center=False,niter=3)
+    loc=measured.mean((0,1,2))
+    spread=measured.std((0,1,2)).clamp_min(.009)
+    state=dict(center=center,basis=basis[:,:width],scale=(values[:width]/math.sqrt(len(vector))).clamp_min(.02),
+               location=loc,spread=spread)
+    data=torch.cat([prepare(x,state,device) for x in np.array_split(features, max(1,len(features)//100))])
+    fit_data=data[train]
+    # Train-only context anchors from distinct normal operating states.
+    centers=KMeans(n_clusters=config["prototypes"],n_init=4,random_state=config["seed"]).fit(fit_data[...,:width].mean((1,2)).cpu())
+    anchors=torch.as_tensor(centers.cluster_centers_,device=device,dtype=fit_data.dtype)
+    model=RelativeContext(width,config["context"]).to(device)
+    optim=torch.optim.AdamW(model.parameters(),lr=config["learning_rate"])
+    patience=EarlyStopping(config)
+    history=[]
+    best=math.inf
+    for epoch in range(1,config["epochs"]+1):
+        on_train(epoch)
+        model.train()
+        losses=[]
+        for ids in torch.randperm(len(train),device=device).split(config["batch_size"]):
+            optim.zero_grad(set_to_none=True)
+            loss=objective(model,fit_data[ids],anchors,config)
+            loss.backward()
+            optim.step()
+            losses.append(loss.detach()*len(ids))
+        on_validate(epoch)
+        model.eval()
+        with torch.no_grad():
+            generator=torch.Generator(device=device).manual_seed(config["seed"]+100)
+            value=objective(model,data[val],anchors,config,generator).item()
+        row=dict(epoch=epoch,train_loss=(sum(losses)/len(train)).item(),validation_loss=value,
+                 learning_rate=config["learning_rate"])
+        on_epoch(row)
+        history.append(row)
+        if value<best:
+            best=value
+            state["best_epoch"]=epoch
+            state["weights"]={k:v.detach().cpu().clone() for k,v in model.state_dict().items()}
+        if patience.reached(epoch,value):
+            break
+    model.load_state_dict(state["weights"])
+    model.eval()
+    group=torch.as_tensor(domains[train]=="target",device=device)
+    state.update(evaluate(model,fit_data,anchors,group,config),anchors=anchors)
+    with torch.inference_mode():
+        stats=torch.cat([columns(model(x,anchors),state,config) for x in data[val].split(64)])
+    lo,mid,hi=torch.quantile(stats,torch.tensor([.25,.50,.75],device=device),dim=0)
+    state.update(calibration=mid,iqr=(hi-lo).clamp_min(.03))
+    return {k:v.cpu() if isinstance(v,torch.Tensor) else v for k,v in state.items()},history
+
+
+@torch.inference_mode()
+def predict(features,state,config,device):
+    s={k:v.to(device) if isinstance(v,torch.Tensor) else v for k,v in state.items()}
+    model=RelativeContext(config["adapter_width"],config["context"]).to(device)
+    model.load_state_dict(s["weights"])
+    model.eval()
+    result=[]
+    for chunk in np.array_split(features,max(1,len(features)//64)):
+        raw=columns(model(prepare(chunk,s,device),s["anchors"]),s,config)
+        norm=(raw-s["calibration"])/s["iqr"]
+        weights=torch.as_tensor(config["score_weights"],device=device,dtype=norm.dtype)
+        result.append((norm@weights/weights.sum()).cpu().numpy())
+    return np.concatenate(result)

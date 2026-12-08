@@ -1,0 +1,64 @@
+"""Run matched CRISP-AD experiments under the existing normal-only Dev protocol."""
+
+import argparse
+import os
+from pathlib import Path
+
+from dev_paradigm_study import configs, report_rows
+from five_paradigm_study import fits, fusions
+from report_dev_iterations import report as export_diagnostics
+from report_six_directions import save
+
+
+ANCHOR="NA-BEATs-DomainContrastive-FrequencyKNN"
+CYCLIC="Fusion-NA-BEATs-CyclicStereo-Density"
+R2="R2-P1-NA-BEATs-DualCRCD"
+R4="R4-P5-CRISP-AD-StructuredCounterfactual"
+COMMON=dict(model="crisp_ad", feature="dcase2026_nabeats_seed0_segmentbands", paired_feature="stereo_cyclic_bands",
+            channels="paired", epochs=80, early_stop_min_epochs=25, early_stop_patience=14,
+            early_stop_relative_delta=.003, adapter_width=24, prototypes=6, batch_size=128, learning_rate=.001)
+
+
+def variants():
+    for number, context in (("R0","none"),("R1","near"),("R1f","freq"),("R1tf","both"),("R2","dual")):
+        name=R2 if number=="R2" else f"{number}-P1-NA-BEATs-{context}-CRCD"
+        yield name,dict(COMMON,context=context,score_weights=[1,0,0,0,0,0])
+    ranked=dict(COMMON,context="dual",pair_rank=True,score_weights=[.4,.2,.4,0,0,0])
+    yield "R3-P5-NA-BEATs-MechanicalPairwise",ranked
+    yield "R3a-P5-NA-BEATs-ImpulseOnly",dict(ranked,effect_family=0)
+    manifold=dict(ranked,structured=True,score_weights=[.2,.25,.25,.3,0,0])
+    yield "R4a-P5-CRISP-AD-GlobalPrototype",dict(manifold,global_only=True)
+    yield R4,manifold
+    yield "R5-P1-CRISP-AD-AdaptationGap",dict(manifold,score_weights=[.2,.2,.2,.25,.15,0])
+    yield "P3-CRISP-AD-AcousticConceptBottleneck",dict(manifold,concept_supervision=True,
+          score_weights=[.2,.15,.2,.25,0,.2])
+
+
+def fusion_specs():
+    for name, members, weights in (
+        ("R2f-P1-DualCRCD-FrequencyKNN",[ANCHOR,R2],[4,1]),
+        ("R6-CRISP-AD-CyclicStereo-Fusion",["D5-final-cosine-15","E6-rdp4-k3-s75",
+             "Control-CyclicSpectrum-StereoLocalDensity",R4],[6,3,3,1])):
+        yield dict(name=name,members=members,weights=weights,normalization="iqr")
+
+
+def publish(root,report):
+    save(report/"comparison.csv",report_rows(root,sorted(f.stem for f in (report/"configs").glob("*.toml"))))
+    export_diagnostics(root,report)
+
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("report",type=Path)
+    parser.add_argument("--workers",type=int,default=5)
+    parser.add_argument("--stage",choices=("context","pairing","structured","fusion"),required=True)
+    args=parser.parse_args()
+    root=Path(os.environ["ACOUSTIC_RUN_ROOT"])/"dcase2026/dev"
+    if args.stage=="fusion":
+        specs=list(fusion_specs())
+        configs(args.report,[(s["name"],dict(model="fusion",**{k:v for k,v in s.items() if k!="name"})) for s in specs])
+        fusions(root,specs)
+    else:
+        prefixes={"context":("R0","R1","R2"),"pairing":("R3",),"structured":("R4","R5","P3")}[args.stage]
+        fits(root,configs(args.report,[(n,c) for n,c in variants() if n.startswith(prefixes)]),args.workers)
+    publish(root,args.report)

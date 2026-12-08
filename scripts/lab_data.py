@@ -151,6 +151,7 @@ def lab_detail(meta, path, legacy_machines, legacy_name, active_official):
     return {"run": meta, "curves": curves, "training": training, "events": events[-48:], "metrics": saved or metrics,
             "time_window": [events[0]["time"], events[-1]["time"]] if actual_events else [],
             "has_predictions": (path / "predictions.csv").is_file(),
+            "has_validation_scores": (path / "validation_scores.csv").is_file(),
             "has_events": (path / "events.jsonl").is_file()}
 
 

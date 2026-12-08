@@ -170,10 +170,21 @@ def lab_domain_export(key: str):
 
 @app.get("/api/lab/table")
 def lab_table(dataset: Literal["dcase2026", "dcase2025", "mimii_due"] = "dcase2026",
-              split: Literal["dev", "eval"] = "dev", metric: str = "omega", format: str = "json"):
+              split: Literal["dev", "eval"] = "dev", metric: str = "omega", format: str = "json",
+              study: Literal["all", "numbered"] = "all"):
     if metric not in lab_data.METRICS:
         raise HTTPException(status_code=422, detail="Unknown metric")
     table = lab_data.paper_rows(lab_items(), dataset, split, metric)
+    if study == "numbered" and dataset == "dcase2026":
+        manifest = RESEARCH_RUNS.parent / "reports/aaai-six-directions/selected-numbered.json"
+        methods = lab_data.read_json(manifest, {})
+        labels = {name: number for number, name in methods.items()}
+        rows = [row for row in table["rows"] if row["method"] in labels]
+        for row in rows:
+            number = labels[row["method"]]
+            if not row["method"].startswith(number):
+                row["method"] = f'{number} / {row["method"]}'
+        table["rows"] = rows
     if format in ("csv", "tex"):
         body = lab_data.table_csv(table) if format == "csv" else lab_data.table_latex(table)
         return Response(body, media_type="text/csv" if format == "csv" else "application/x-tex",
@@ -196,7 +207,7 @@ def research_runs():
 @app.get("/api/research/{dataset}/{split}/{run_id}/{filename}")
 def research_csv(dataset: str, split: str, run_id: str, filename: str):
     if filename not in ("metrics.csv", "predictions.csv", "history.csv", "split_manifest.csv", "events.jsonl",
-                        "calibration.csv"):
+                        "calibration.csv", "validation_scores.csv"):
         raise HTTPException(status_code=404)
     path = (RESEARCH_RUNS / dataset / split / run_id / filename).resolve()
     if not path.is_relative_to(RESEARCH_RUNS.resolve()) or not path.is_file():

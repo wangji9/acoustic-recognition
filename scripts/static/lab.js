@@ -374,6 +374,7 @@ async function refreshRun() {
   const available = [];
   if (data.has_events) available.push(["events.jsonl", "事件日志"]);
   if (data.has_predictions) available.push(["metrics.csv", "机型指标 CSV"], ["predictions.csv", "逐条分数 CSV"]);
+  if (data.has_validation_scores) available.push(["validation_scores.csv", "正常验证分数 CSV"]);
   if (run.model === "fusion" && data.has_predictions) available.push(["calibration.csv", "融合权重 CSV"]);
   if (run.model !== "fusion" && run.protocol === "section" && data.has_predictions) {
     available.push(["split_manifest.csv", "训练验证清单"]);
@@ -416,8 +417,10 @@ async function refreshOverview() {
 
 async function refreshTable() {
   const token = ++generation;
-  const query = new URLSearchParams({dataset: byId("dataset").value, split: byId("split").value,
-    metric: byId("metric").value});
+  const dataset = byId("dataset").value;
+  const study = dataset === "dcase2026" ? byId("paperStudy").value : "all";
+  byId("paperStudyFilter").hidden = dataset !== "dcase2026";
+  const query = new URLSearchParams({dataset, split: byId("split").value, metric: byId("metric").value, study});
   const url = "/api/lab/table?" + query.toString();
   byId("csvExport").href = url + "&format=csv";
   byId("texExport").href = url + "&format=tex";
@@ -426,7 +429,7 @@ async function refreshTable() {
     if (token !== generation) return;
     const container = byId("paperTable");
     if (!data.rows.length) {
-      container.replaceChildren(make("div", "此划分暂无已完成实验。", "empty"));
+      container.replaceChildren(make("div", study === "numbered" ? "此划分暂无已锁定且完成的 E0–E7 结果。" : "此划分暂无已完成实验。", "empty"));
       return;
     }
     const columns = [...data.machines, "Total"];
@@ -476,7 +479,7 @@ byId("scope").addEventListener("change", runList);
 byId("curve").addEventListener("change", () => { followCurve = false; lossView(); });
 byId("gpuMode").addEventListener("change", refreshGpuReplay);
 byId("distributionMachine").addEventListener("change", () => refreshDistribution(selected, byId("distributionMachine").value));
-for (const id of ["dataset", "split", "metric"]) byId(id).addEventListener("change", refreshTable);
+for (const id of ["dataset", "split", "metric", "paperStudy"]) byId(id).addEventListener("change", refreshTable);
 byId("lossPlot").addEventListener("pointermove", event => {
   const width = event.currentTarget.getBoundingClientRect().width;
   const ratio = Math.max(0, Math.min(1, (event.offsetX - 45) / (width - 57)));

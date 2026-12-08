@@ -1,0 +1,8 @@
+dataset = "dcase2026"
+experiment = "E5-nabeats-knn-k4"
+model = "knn"
+feature = "dcase2026_nabeats_seed0"
+channels = "near"
+k = 4
+feature_batch_size = 16
+note = "Refine small k for paired NA-BEATs."

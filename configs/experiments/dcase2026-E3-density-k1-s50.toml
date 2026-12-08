@@ -1,0 +1,9 @@
+dataset = "dcase2026"
+experiment = "E3-density-k1-s50"
+model = "local_knn"
+feature = "beats"
+channels = "near"
+k = 1
+density_strength = 0.5
+feature_batch_size = 16
+note = "Refine k and density correction near the small-k winner."

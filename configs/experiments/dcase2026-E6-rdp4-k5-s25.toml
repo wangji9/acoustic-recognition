@@ -1,0 +1,9 @@
+dataset = "dcase2026"
+experiment = "E6-rdp4-k5-s25"
+model = "local_knn"
+feature = "dcase2026_nabeats_seed0_grid"
+channels = "bands_rdp4"
+k = 5
+density_strength = 0.25
+feature_batch_size = 12
+note = "Refine density exponent and k for frequency-wise RDP4 memory."

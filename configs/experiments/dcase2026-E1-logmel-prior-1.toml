@@ -1,0 +1,7 @@
+dataset = "dcase2026"
+experiment = "E1-logmel-prior-1"
+model = "gaussian"
+feature = "logmel"
+channels = "near"
+prior_strength = 1
+note = "Refine the source prior near the first-stage validation winner."

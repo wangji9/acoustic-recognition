@@ -37,9 +37,12 @@ def main():
         for _ in pool.map(group, study["eval"]["groups"]):
             pass
     for candidate in study["fusion"]:
+        calibration = ["--normalization", candidate.get("normalization", "p95")]
+        if "weights" in candidate:
+            calibration.extend(["--weights", *map(str, candidate["weights"])])
         for seed in study["seeds"]:
             run(candidate["name"], seed, ["acoustic_recognition.fusion", candidate["name"],
-                                          *candidate["members"], "--method", candidate["method"]])
+                                          *candidate["members"], "--method", candidate["method"], *calibration])
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ import math
 import numpy as np
 import torch
 from sklearn.cluster import KMeans
+from sklearn.covariance import OAS
 
 
 def sequence(features, device):
@@ -46,6 +47,13 @@ def fit(features, train, config, device):
     state = dict(mean=mean, projection=projection, center=torch.stack(means), variance=torch.stack(scales),
                  slope=torch.stack(slopes), offset=torch.stack(offsets), innovation=torch.stack(innovations),
                  prior=torch.tensor(priors, device=device))
+    if config.get("clip_density"):
+        clips = sequence(features[train], device)
+        stats = torch.cat([clip_statistics(batch, state, config) for batch in clips.split(32)])
+        location, scale = stats.mean(0), stats.std(0).clamp_min(1e-4)
+        estimator = OAS(assume_centered=True).fit(((stats-location)/scale).cpu().numpy())
+        state.update(clip_location=location, clip_scale=scale,
+                     precision=torch.as_tensor(estimator.precision_, device=device, dtype=clips.dtype))
     return {k: v.cpu() for k, v in state.items()}, []
 
 
@@ -77,11 +85,34 @@ def conditional(x, s, lag):
     return h, y, log_mass, forecast
 
 
+def clip_statistics(x, state, config):
+    _, target, mass, forecast = conditional(x, state, config["lag"])
+    weights = mass.log_softmax(-1)
+    if config["model"] == "transition_diffusion":
+        score = diffusion_error(target, forecast, state["innovation"], weights, config["seed"])
+    else:
+        likelihood = log_gaussian(target.unsqueeze(-2)-forecast, state["innovation"])
+        score = -(weights+likelihood).logsumexp(-1)/target.size(-1)
+    avg = score.mean(1,keepdim=True)
+    if config["clip_density"] == "mean":
+        return avg
+    posterior = weights.exp().unsqueeze(-1)
+    mu = (posterior*forecast).sum(-2)
+    variance = (posterior*(state["innovation"]+(forecast-mu.unsqueeze(-2)).square())).sum(-2)
+    innovation = (target-mu)/variance.clamp_min(1e-5).sqrt()
+    return torch.cat([avg,score.std(1,keepdim=True),innovation.mean(1),
+                      innovation.square().mean(1).clamp_min(1e-6).log(),weights.exp().mean(1)],dim=1)
+
+
 @torch.inference_mode()
 def predict(features, state, config, device):
     s = {k: v.to(device) for k, v in state.items()}
     scores = []
     for x in sequence(features, device).split(32):
+        if config.get("clip_density"):
+            delta = (clip_statistics(x,s,config)-s["clip_location"])/s["clip_scale"]
+            scores.append(((delta @ s["precision"])*delta).sum(-1))
+            continue
         h, y, log_mass, forecast = conditional(x, s, config["lag"])
         weights = log_mass.log_softmax(-1)
         if config["model"] == "transition_diffusion":

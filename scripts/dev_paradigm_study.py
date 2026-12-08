@@ -88,6 +88,13 @@ def cyclic_models():
               mixtures=8, policy=policy, query_budget=4, latent_band_domain=True)
 
 
+def forecast_density():
+    for name, config in variants():
+        if name.endswith("-Future"):
+            for summary in ("mean","innovation"):
+                yield name+"-ClipDensity-"+summary, dict(config,clip_density=summary)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report", type=Path)
@@ -96,9 +103,10 @@ if __name__ == "__main__":
     stages.add_argument("--transport", action="store_true")
     stages.add_argument("--patch", action="store_true")
     stages.add_argument("--cyclic", action="store_true")
+    stages.add_argument("--forecast-density", action="store_true")
     args = parser.parse_args()
     root = Path(os.environ["ACOUSTIC_RUN_ROOT"]) / "dcase2026/dev"
-    candidates = (cyclic_models() if args.cyclic else patch_models() if args.patch
+    candidates = (forecast_density() if args.forecast_density else cyclic_models() if args.cyclic else patch_models() if args.patch
                   else transported() if args.transport else variants())
     paths = configs(args.report, candidates)
     fits(root, paths, args.workers)
